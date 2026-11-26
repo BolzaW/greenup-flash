@@ -109,6 +109,8 @@ pub struct SerialSession {
 impl SerialSession {
     /// Ouvre le port série à 115200 bauds (8N1) sans contrôle de flux.
     pub fn open(port_name: &str) -> Result<Self> {
+        ensure_port_not_in_use(port_name)?;
+
         let port = serialport::new(port_name, ATMEGA_BAUD_RATE)
             .data_bits(DataBits::Eight)
             .parity(Parity::None)
@@ -314,5 +316,94 @@ impl SerialSession {
                 "Aucune confirmation UpdateCodeOK reçue après l'envoi de '{cmd}' (timeout 2 s)"
             ),
         }
+    }
+}
+
+/// Vérifie sous Linux qu'aucun autre processus (`/proc/<pid>/fd`) ne tient déjà le port série ouvert.
+///
+/// Indispensable sur Raspberry Pi où la stack Java Legrand (ou `greenup-link`) pourrait ne pas
+/// poser `TIOCEXCL` ou se reconnecter pendant la bascule vers `avrdude`.
+#[cfg(target_os = "linux")]
+pub fn ensure_port_not_in_use(port_name: &str) -> Result<()> {
+    let target =
+        std::fs::canonicalize(port_name).unwrap_or_else(|_| std::path::PathBuf::from(port_name));
+    let holders = find_processes_using_path(&target);
+
+    if !holders.is_empty() {
+        let list: Vec<String> = holders
+            .iter()
+            .map(|(pid, comm)| format!("{comm} (PID {pid})"))
+            .collect();
+        bail!(
+            "Conflit détecté : le port '{}' est déjà utilisé par : {}.\n\
+             Arrêtez ce service avant toute opération (ex: `sudo systemctl stop greenup-link` \
+             ou arrêt du service Java KitCom) afin d'éviter toute collision avec avrdude.",
+            port_name,
+            list.join(", ")
+        );
+    }
+
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn ensure_port_not_in_use(_port_name: &str) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn find_processes_using_path(target: &std::path::Path) -> Vec<(u32, String)> {
+    let my_pid = std::process::id();
+    let mut holders = Vec::new();
+
+    let Ok(proc_entries) = std::fs::read_dir("/proc") else {
+        return holders;
+    };
+
+    for entry in proc_entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Ok(pid) = name.parse::<u32>() else {
+            continue;
+        };
+        if pid == my_pid {
+            continue;
+        }
+
+        let fd_dir = entry.path().join("fd");
+        let Ok(fds) = std::fs::read_dir(&fd_dir) else {
+            continue;
+        };
+
+        let mut uses_target = false;
+        for fd in fds.flatten() {
+            if let Ok(link) = std::fs::read_link(fd.path())
+                && link == target
+            {
+                uses_target = true;
+                break;
+            }
+        }
+
+        if uses_target {
+            let comm = std::fs::read_to_string(entry.path().join("comm"))
+                .map(|s| s.trim().to_string())
+                .unwrap_or_else(|_| "<inconnu>".to_string());
+            holders.push((pid, comm));
+        }
+    }
+
+    holders.sort_by_key(|(pid, _)| *pid);
+    holders
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn port_in_use_check_ignores_nonexistent_device() {
+        assert!(ensure_port_not_in_use("/dev/greenup_nonexistent_test_port").is_ok());
     }
 }
