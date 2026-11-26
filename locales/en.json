@@ -1,0 +1,57 @@
+{
+  "banner_title": "⚡ greenup-flash v{version} — Interactive Wizard",
+  "banner_embedded_patches": "Embedded patches:",
+  "banner_patch_line": "• {mcu}: V{src} -> V{tgt} ({count} segments)",
+  "banner_safety_1": "⚠️  SAFETY: Unplug ANY vehicle from the charging station",
+  "banner_safety_2": "before reading or flashing firmware (State:A required).",
+  "banner_language": "Active language: English (--lang fr|en)",
+
+  "main_prompt": "What would you like to do? (↑/↓ arrows then Enter)",
+  "menu_flash": "Update / Patch my station (Recommended)",
+  "menu_info": "Diagnose my station (info)",
+  "menu_backup": "Backup current firmware (backup)",
+  "menu_restore": "Restore an existing backup (restore)",
+  "menu_patch_only": "Patch a .hex file offline (patch-only)",
+  "menu_language": "🌐 Language / Langue (current: English -> switch to Français)",
+  "menu_quit": "Quit",
+
+  "goodbye": "Goodbye!",
+  "error_prefix": "[!] Error",
+  "press_enter": "Press Enter to return to the main menu",
+  "cancelled": "Operation cancelled.",
+  "flash_cancelled": "Flash cancelled by user.",
+  "restore_cancelled": "Restore cancelled by user.",
+  "selection_cancelled": "Selection cancelled",
+
+  "backup_confirm": "Start Flash backup from '{port}' into ./{dir}/?",
+
+  "flash_use_existing_hex": "Use an existing stock .hex file (required if the station is already patched)?",
+  "flash_select_source_hex": "Select the original stock .hex file",
+  "flash_summary_title": "Summary before flashing:",
+  "flash_summary_port": "  - Serial port  : {port}",
+  "flash_summary_source_file": "  - Source .hex  : {path}",
+  "flash_summary_source_dump": "  - Source .hex  : Automatic dump from station (+ timestamped backup)",
+  "flash_summary_checks": "  - Safety checks: State:A required + dual SHA-256 + avrdude verification",
+  "flash_confirm": "Confirm that no vehicle is connected and start flashing?",
+
+  "restore_select_hex": "Select the backup .hex file to restore",
+  "restore_summary_title": "Summary before restore:",
+  "restore_summary_file": "  - Backup .hex  : {path}",
+  "restore_summary_port": "  - Serial port  : {port}",
+  "restore_confirm": "Confirm writing this backup file to the station?",
+
+  "patch_only_select_hex": "Select the input official .hex file",
+  "patch_only_output_prompt": "Output path for the patched .hex file",
+
+  "port_prompt": "Select the station serial port",
+  "port_prompt_none": "No serial port detected — what would you like to do?",
+  "port_refresh": "↻ Refresh port list",
+  "port_manual": "✎ Enter port name manually",
+  "port_manual_prompt": "Serial port name (e.g. COM3, /dev/ttyUSB0)",
+  "back_to_menu": "← Back to main menu",
+
+  "hex_manual": "✎ Enter another .hex file path",
+  "hex_manual_prompt": "Path to .hex file",
+
+  "language_prompt": "Choose language / Choisissez la langue"
+}

@@ -8,6 +8,7 @@ use greenup_driver::discover_candidate_ports;
 use crate::auth::{compact_version, compute_update_auth, normalize_version};
 use crate::avrdude::AvrdudeRunner;
 use crate::cli::{Cli, Commands};
+use crate::i18n::Lang;
 use crate::intel_hex::{encode_intel_hex, read_intel_hex_file};
 use crate::patch::{PatchManifest, sha256_hex};
 use crate::serial_client::{BoardInfo, SerialSession, list_serial_ports};
@@ -17,9 +18,10 @@ pub const DEFAULT_BACKUPS_DIR: &str = "backups";
 
 pub async fn run(cli: Cli) -> Result<()> {
     let manifests = PatchManifest::embedded_all()?;
+    let lang = cli.lang.unwrap_or_else(Lang::detect_system);
 
     let Some(command) = cli.command else {
-        return wizard::run(&manifests);
+        return wizard::run(&manifests, lang);
     };
 
     match command {

@@ -4,6 +4,7 @@ pub mod auth;
 pub mod avrdude;
 pub mod cli;
 pub mod commands;
+pub mod i18n;
 pub mod intel_hex;
 pub mod patch;
 pub mod serial_client;

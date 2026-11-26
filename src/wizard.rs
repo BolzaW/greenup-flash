@@ -10,11 +10,12 @@ use crate::cli::Cli;
 use crate::commands::{
     DEFAULT_BACKUPS_DIR, run_backup, run_flash, run_info, run_patch_only, run_restore,
 };
+use crate::i18n::{Lang, Messages};
 use crate::patch::PatchManifest;
 use crate::serial_client::list_serial_ports;
 
-/// Démarre l'assistant interactif à choix multiples (style Clonezilla).
-pub fn run(manifests: &[PatchManifest]) -> Result<()> {
+/// Démarre l'assistant interactif à choix multiples (style Clonezilla) en FR ou EN.
+pub fn run(manifests: &[PatchManifest], initial_lang: Lang) -> Result<()> {
     if !std::io::stdin().is_terminal() {
         let mut cmd = Cli::command();
         cmd.print_help()?;
@@ -23,112 +24,150 @@ pub fn run(manifests: &[PatchManifest]) -> Result<()> {
     }
 
     let theme = ColorfulTheme::default();
+    let mut lang = initial_lang;
+    let mut msg = Messages::load(lang);
 
-    print_banner(manifests);
+    print_banner(manifests, &msg);
 
     loop {
         println!();
         let choices = [
-            "Mettre à jour / Patcher ma borne (Recommandé)",
-            "Diagnostiquer ma borne (info)",
-            "Sauvegarder le firmware actuel (backup)",
-            "Restaurer une sauvegarde existante (restore)",
-            "Patcher un fichier .hex hors-ligne (patch-only)",
-            "Quitter",
+            msg.menu_flash.as_str(),
+            msg.menu_info.as_str(),
+            msg.menu_backup.as_str(),
+            msg.menu_restore.as_str(),
+            msg.menu_patch_only.as_str(),
+            msg.menu_language.as_str(),
+            msg.menu_quit.as_str(),
         ];
 
         let selection = Select::with_theme(&theme)
-            .with_prompt("Que souhaitez-vous faire ? (flèches ↑/↓ puis Entrée)")
+            .with_prompt(&msg.main_prompt)
             .items(&choices)
             .default(0)
             .interact()
-            .context("Sélection annulée")?;
+            .context(msg.selection_cancelled.clone())?;
+
+        // Changement de langue à chaud sans pause Entrée
+        if selection == 5 {
+            if let Some(new_lang) = prompt_language(&theme, lang, &msg)? {
+                lang = new_lang;
+                msg = Messages::load(lang);
+                println!();
+                print_banner(manifests, &msg);
+            }
+            continue;
+        }
 
         println!();
         let outcome: Result<()> = match selection {
-            0 => wizard_flash(&theme, manifests),
-            1 => wizard_info(&theme, manifests),
-            2 => wizard_backup(&theme),
-            3 => wizard_restore(&theme),
-            4 => wizard_patch_only(&theme, manifests),
+            0 => wizard_flash(&theme, manifests, &msg),
+            1 => wizard_info(&theme, manifests, &msg),
+            2 => wizard_backup(&theme, &msg),
+            3 => wizard_restore(&theme, &msg),
+            4 => wizard_patch_only(&theme, manifests, &msg),
             _ => {
-                println!("À bientôt !");
+                println!("{}", msg.goodbye);
                 return Ok(());
             }
         };
 
         if let Err(err) = outcome {
-            eprintln!("\n[!] Erreur : {err:#}");
+            eprintln!("\n{} : {err:#}", msg.error_prefix);
         }
 
         println!();
         let _: String = Input::with_theme(&theme)
-            .with_prompt("Appuyez sur Entrée pour revenir au menu principal")
+            .with_prompt(&msg.press_enter)
             .allow_empty(true)
             .interact_text()
             .unwrap_or_default();
     }
 }
 
-fn print_banner(manifests: &[PatchManifest]) {
+fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
+    let title = msg
+        .banner_title
+        .replace("{version}", env!("CARGO_PKG_VERSION"));
     println!("==============================================================");
-    println!(
-        "  ⚡ greenup-flash v{} — Assistant interactif",
-        env!("CARGO_PKG_VERSION")
-    );
+    println!("  {title}");
     println!("==============================================================");
-    println!("  Patchs embarqués :");
+    println!("  {}", msg.banner_embedded_patches);
     for m in manifests {
-        println!(
-            "    • {} : V{} -> V{} ({} segments)",
-            m.mcu, m.source_version, m.target_version, m.segment_count
-        );
+        let line = msg
+            .banner_patch_line
+            .replace("{mcu}", &m.mcu)
+            .replace("{src}", &m.source_version)
+            .replace("{tgt}", &m.target_version)
+            .replace("{count}", &m.segment_count.to_string());
+        println!("    {line}");
     }
     println!();
-    println!("  ⚠️  SÉCURITÉ : Débranchez TOUT véhicule de la borne");
-    println!("     avant toute lecture ou mise à jour firmware (State:A).");
+    println!("  {}", msg.banner_safety_1);
+    println!("     {}", msg.banner_safety_2);
+    println!("  {}", msg.banner_language);
     println!("==============================================================");
 }
 
-fn wizard_info(theme: &ColorfulTheme, manifests: &[PatchManifest]) -> Result<()> {
-    let Some(port) = prompt_serial_port(theme)? else {
+fn prompt_language(theme: &ColorfulTheme, current: Lang, msg: &Messages) -> Result<Option<Lang>> {
+    let items = ["Français (fr)", "English (en)", msg.back_to_menu.as_str()];
+    let default_idx = match current {
+        Lang::Fr => 1,
+        Lang::En => 0,
+    };
+
+    let idx = Select::with_theme(theme)
+        .with_prompt(&msg.language_prompt)
+        .items(&items)
+        .default(default_idx)
+        .interact()?;
+
+    match idx {
+        0 => Ok(Some(Lang::Fr)),
+        1 => Ok(Some(Lang::En)),
+        _ => Ok(None),
+    }
+}
+
+fn wizard_info(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messages) -> Result<()> {
+    let Some(port) = prompt_serial_port(theme, msg)? else {
         return Ok(());
     };
     run_info(Some(&port), manifests)
 }
 
-fn wizard_backup(theme: &ColorfulTheme) -> Result<()> {
-    let Some(port) = prompt_serial_port(theme)? else {
+fn wizard_backup(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
+    let Some(port) = prompt_serial_port(theme, msg)? else {
         return Ok(());
     };
+    let prompt = msg
+        .backup_confirm
+        .replace("{port}", &port)
+        .replace("{dir}", DEFAULT_BACKUPS_DIR);
     let confirmed = Confirm::with_theme(theme)
-        .with_prompt(format!(
-            "Lancer la sauvegarde de la Flash sur '{port}' dans ./{DEFAULT_BACKUPS_DIR}/ ?"
-        ))
+        .with_prompt(prompt)
         .default(true)
         .interact()?;
     if !confirmed {
-        println!("Opération annulée.");
+        println!("{}", msg.cancelled);
         return Ok(());
     }
     let _ = run_backup(Some(&port), None, None)?;
     Ok(())
 }
 
-fn wizard_flash(theme: &ColorfulTheme, manifests: &[PatchManifest]) -> Result<()> {
-    let Some(port) = prompt_serial_port(theme)? else {
+fn wizard_flash(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messages) -> Result<()> {
+    let Some(port) = prompt_serial_port(theme, msg)? else {
         return Ok(());
     };
 
     let use_existing_hex = Confirm::with_theme(theme)
-        .with_prompt(
-            "Utiliser un fichier .hex d'origine existant (nécessaire si la borne est déjà patchée) ?",
-        )
+        .with_prompt(&msg.flash_use_existing_hex)
         .default(false)
         .interact()?;
 
     let input_hex = if use_existing_hex {
-        match prompt_hex_file(theme, "Sélectionnez le fichier .hex d'origine")? {
+        match prompt_hex_file(theme, &msg.flash_select_source_hex, msg)? {
             Some(path) => Some(path),
             None => return Ok(()),
         }
@@ -136,57 +175,64 @@ fn wizard_flash(theme: &ColorfulTheme, manifests: &[PatchManifest]) -> Result<()
         None
     };
 
-    println!("\nRécapitulatif avant flash :");
-    println!("  - Port série    : {port}");
+    println!("\n{}", msg.flash_summary_title);
+    println!("{}", msg.flash_summary_port.replace("{port}", &port));
     match &input_hex {
-        Some(p) => println!("  - Source .hex   : {}", p.display()),
-        None => println!("  - Source .hex   : Dump automatique de la borne (+ backup horodaté)"),
+        Some(p) => println!(
+            "{}",
+            msg.flash_summary_source_file
+                .replace("{path}", &p.display().to_string())
+        ),
+        None => println!("{}", msg.flash_summary_source_dump),
     }
-    println!("  - Vérifications : State:A obligatoire + double SHA-256 + relecture avrdude");
+    println!("{}", msg.flash_summary_checks);
 
     let confirmed = Confirm::with_theme(theme)
-        .with_prompt(
-            "Confirmez-vous que le véhicule est débranché et souhaitez-vous lancer le flash ?",
-        )
+        .with_prompt(&msg.flash_confirm)
         .default(false)
         .interact()?;
     if !confirmed {
-        println!("Flash annulé par l'utilisateur.");
+        println!("{}", msg.flash_cancelled);
         return Ok(());
     }
 
     run_flash(Some(&port), input_hex.as_deref(), None, manifests)
 }
 
-fn wizard_restore(theme: &ColorfulTheme) -> Result<()> {
-    let Some(backup_hex) = prompt_hex_file(theme, "Sélectionnez la sauvegarde .hex à restaurer")?
-    else {
+fn wizard_restore(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
+    let Some(backup_hex) = prompt_hex_file(theme, &msg.restore_select_hex, msg)? else {
         return Ok(());
     };
-    let Some(port) = prompt_serial_port(theme)? else {
+    let Some(port) = prompt_serial_port(theme, msg)? else {
         return Ok(());
     };
 
-    println!("\nRécapitulatif avant restauration :");
-    println!("  - Fichier .hex : {}", backup_hex.display());
-    println!("  - Port série   : {port}");
+    println!("\n{}", msg.restore_summary_title);
+    println!(
+        "{}",
+        msg.restore_summary_file
+            .replace("{path}", &backup_hex.display().to_string())
+    );
+    println!("{}", msg.restore_summary_port.replace("{port}", &port));
 
     let confirmed = Confirm::with_theme(theme)
-        .with_prompt("Confirmez-vous l'écriture de cette sauvegarde sur la borne ?")
+        .with_prompt(&msg.restore_confirm)
         .default(false)
         .interact()?;
     if !confirmed {
-        println!("Restauration annulée par l'utilisateur.");
+        println!("{}", msg.restore_cancelled);
         return Ok(());
     }
 
     run_restore(&backup_hex, Some(&port), None)
 }
 
-fn wizard_patch_only(theme: &ColorfulTheme, manifests: &[PatchManifest]) -> Result<()> {
-    let Some(input_hex) =
-        prompt_hex_file(theme, "Sélectionnez le fichier .hex officiel en entrée")?
-    else {
+fn wizard_patch_only(
+    theme: &ColorfulTheme,
+    manifests: &[PatchManifest],
+    msg: &Messages,
+) -> Result<()> {
+    let Some(input_hex) = prompt_hex_file(theme, &msg.patch_only_select_hex, msg)? else {
         return Ok(());
     };
 
@@ -196,14 +242,14 @@ fn wizard_patch_only(theme: &ColorfulTheme, manifests: &[PatchManifest]) -> Resu
         .unwrap_or_else(|| "patched_v00_11_90.hex".to_string());
 
     let out_str: String = Input::with_theme(theme)
-        .with_prompt("Chemin du fichier .hex patché en sortie")
+        .with_prompt(&msg.patch_only_output_prompt)
         .default(default_out)
         .interact_text()?;
 
     run_patch_only(&input_hex, Path::new(out_str.trim()), manifests)
 }
 
-fn prompt_serial_port(theme: &ColorfulTheme) -> Result<Option<String>> {
+fn prompt_serial_port(theme: &ColorfulTheme, msg: &Messages) -> Result<Option<String>> {
     loop {
         let ports = list_serial_ports();
         let mut items: Vec<String> = ports
@@ -211,16 +257,16 @@ fn prompt_serial_port(theme: &ColorfulTheme) -> Result<Option<String>> {
             .map(|p| format!("{} — {}", p.name, p.description))
             .collect();
         let refresh_idx = items.len();
-        items.push("↻ Rafraîchir la liste des ports".to_string());
+        items.push(msg.port_refresh.clone());
         let manual_idx = items.len();
-        items.push("✎ Saisir un port manuellement".to_string());
+        items.push(msg.port_manual.clone());
         let cancel_idx = items.len();
-        items.push("← Retour au menu principal".to_string());
+        items.push(msg.back_to_menu.clone());
 
         let prompt = if ports.is_empty() {
-            "Aucun port série détecté — que souhaitez-vous faire ?"
+            &msg.port_prompt_none
         } else {
-            "Sélectionnez le port série de la borne"
+            &msg.port_prompt
         };
 
         let idx = Select::with_theme(theme)
@@ -235,7 +281,7 @@ fn prompt_serial_port(theme: &ColorfulTheme) -> Result<Option<String>> {
             continue;
         } else if idx == manual_idx {
             let port: String = Input::with_theme(theme)
-                .with_prompt("Nom du port série (ex: COM3, /dev/ttyUSB0)")
+                .with_prompt(&msg.port_manual_prompt)
                 .interact_text()?;
             let trimmed = port.trim().to_string();
             if !trimmed.is_empty() {
@@ -247,15 +293,15 @@ fn prompt_serial_port(theme: &ColorfulTheme) -> Result<Option<String>> {
     }
 }
 
-fn prompt_hex_file(theme: &ColorfulTheme, prompt: &str) -> Result<Option<PathBuf>> {
+fn prompt_hex_file(theme: &ColorfulTheme, prompt: &str, msg: &Messages) -> Result<Option<PathBuf>> {
     let mut backups = discover_backup_hex_files(Path::new(DEFAULT_BACKUPS_DIR));
     backups.sort();
     backups.reverse();
 
     let mut items: Vec<String> = backups.iter().map(|p| p.display().to_string()).collect();
     let manual_idx = items.len();
-    items.push("✎ Saisir un autre chemin de fichier .hex".to_string());
-    items.push("← Retour au menu principal".to_string());
+    items.push(msg.hex_manual.clone());
+    items.push(msg.back_to_menu.clone());
 
     let idx = Select::with_theme(theme)
         .with_prompt(prompt)
@@ -267,7 +313,7 @@ fn prompt_hex_file(theme: &ColorfulTheme, prompt: &str) -> Result<Option<PathBuf
         Ok(Some(backups[idx].clone()))
     } else if idx == manual_idx {
         let path_str: String = Input::with_theme(theme)
-            .with_prompt("Chemin vers le fichier .hex")
+            .with_prompt(&msg.hex_manual_prompt)
             .interact_text()?;
         let trimmed = path_str.trim();
         if trimmed.is_empty() {

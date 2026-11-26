@@ -1,0 +1,57 @@
+{
+  "banner_title": "⚡ greenup-flash v{version} — Assistant interactif",
+  "banner_embedded_patches": "Patchs embarqués :",
+  "banner_patch_line": "• {mcu} : V{src} -> V{tgt} ({count} segments)",
+  "banner_safety_1": "⚠️  SÉCURITÉ : Débranchez TOUT véhicule de la borne",
+  "banner_safety_2": "avant toute lecture ou mise à jour firmware (State:A).",
+  "banner_language": "Langue active : Français (--lang fr|en)",
+
+  "main_prompt": "Que souhaitez-vous faire ? (flèches ↑/↓ puis Entrée)",
+  "menu_flash": "Mettre à jour / Patcher ma borne (Recommandé)",
+  "menu_info": "Diagnostiquer ma borne (info)",
+  "menu_backup": "Sauvegarder le firmware actuel (backup)",
+  "menu_restore": "Restaurer une sauvegarde existante (restore)",
+  "menu_patch_only": "Patcher un fichier .hex hors-ligne (patch-only)",
+  "menu_language": "🌐 Langue / Language (actuel : Français -> passer en English)",
+  "menu_quit": "Quitter",
+
+  "goodbye": "À bientôt !",
+  "error_prefix": "[!] Erreur",
+  "press_enter": "Appuyez sur Entrée pour revenir au menu principal",
+  "cancelled": "Opération annulée.",
+  "flash_cancelled": "Flash annulé par l'utilisateur.",
+  "restore_cancelled": "Restauration annulée par l'utilisateur.",
+  "selection_cancelled": "Sélection annulée",
+
+  "backup_confirm": "Lancer la sauvegarde de la Flash sur '{port}' dans ./{dir}/ ?",
+
+  "flash_use_existing_hex": "Utiliser un fichier .hex d'origine existant (nécessaire si la borne est déjà patchée) ?",
+  "flash_select_source_hex": "Sélectionnez le fichier .hex d'origine",
+  "flash_summary_title": "Récapitulatif avant flash :",
+  "flash_summary_port": "  - Port série    : {port}",
+  "flash_summary_source_file": "  - Source .hex   : {path}",
+  "flash_summary_source_dump": "  - Source .hex   : Dump automatique de la borne (+ backup horodaté)",
+  "flash_summary_checks": "  - Vérifications : State:A obligatoire + double SHA-256 + relecture avrdude",
+  "flash_confirm": "Confirmez-vous que le véhicule est débranché et souhaitez-vous lancer le flash ?",
+
+  "restore_select_hex": "Sélectionnez la sauvegarde .hex à restaurer",
+  "restore_summary_title": "Récapitulatif avant restauration :",
+  "restore_summary_file": "  - Fichier .hex : {path}",
+  "restore_summary_port": "  - Port série   : {port}",
+  "restore_confirm": "Confirmez-vous l'écriture de cette sauvegarde sur la borne ?",
+
+  "patch_only_select_hex": "Sélectionnez le fichier .hex officiel en entrée",
+  "patch_only_output_prompt": "Chemin du fichier .hex patché en sortie",
+
+  "port_prompt": "Sélectionnez le port série de la borne",
+  "port_prompt_none": "Aucun port série détecté — que souhaitez-vous faire ?",
+  "port_refresh": "↻ Rafraîchir la liste des ports",
+  "port_manual": "✎ Saisir un port manuellement",
+  "port_manual_prompt": "Nom du port série (ex: COM3, /dev/ttyUSB0)",
+  "back_to_menu": "← Retour au menu principal",
+
+  "hex_manual": "✎ Saisir un autre chemin de fichier .hex",
+  "hex_manual_prompt": "Chemin vers le fichier .hex",
+
+  "language_prompt": "Choisissez la langue / Choose language"
+}

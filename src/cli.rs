@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
+use crate::i18n::Lang;
+
 /// Sauvegarde, patch en mémoire et flash sécurisé des bornes Legrand Green'up Premium (ATmega2560).
 ///
 /// Lancé sans sous-commande dans un terminal interactif, démarre l'assistant guidé à choix multiples.
@@ -13,6 +15,10 @@ use clap::{Parser, Subcommand};
     propagate_version = true
 )]
 pub struct Cli {
+    /// Langue de l'interface interactive (fr ou en). Détectée automatiquement si omise.
+    #[arg(long, value_enum, global = true)]
+    pub lang: Option<Lang>,
+
     #[command(subcommand)]
     pub command: Option<Commands>,
 }
