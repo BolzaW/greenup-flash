@@ -69,6 +69,8 @@ pub struct Messages {
     pub menu_patch_only: String,
     pub menu_language: String,
     pub menu_quit: String,
+    pub yes_label: String,
+    pub no_label: String,
 
     pub goodbye: String,
     pub error_prefix: String,

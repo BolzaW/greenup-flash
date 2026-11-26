@@ -17,6 +17,8 @@
   "menu_patch_only": "Patch a .hex file offline (patch-only)",
   "menu_language": "Language / Langue (current: English -> switch to Français)",
   "menu_quit": "Quit",
+  "yes_label": "Yes",
+  "no_label": "No",
 
   "goodbye": "Goodbye!",
   "error_prefix": "[!] Error",

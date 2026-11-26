@@ -17,6 +17,8 @@
   "menu_patch_only": "Patcher un fichier .hex hors-ligne (patch-only)",
   "menu_language": "Langue / Language (actuel : Français -> passer en English)",
   "menu_quit": "Quitter",
+  "yes_label": "Oui",
+  "no_label": "Non",
 
   "goodbye": "À bientôt !",
   "error_prefix": "[!] Erreur",

@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use clap::CommandFactory;
 use dialoguer::console::{Term, style};
 use dialoguer::theme::ColorfulTheme;
-use dialoguer::{Confirm, Input, Select};
+use dialoguer::{Input, Select};
 
 use crate::avrdude::{AvrdudeStatus, MIN_AVRDUDE_VERSION, check_status};
 use crate::bootloader_debug;
@@ -188,6 +188,29 @@ fn prompt_language(theme: &ColorfulTheme, current: Lang, msg: &Messages) -> Resu
     }
 }
 
+fn prompt_yes_no(
+    theme: &ColorfulTheme,
+    prompt: &str,
+    msg: &Messages,
+    default_yes: bool,
+) -> Result<bool> {
+    let items = if default_yes {
+        [msg.yes_label.as_str(), msg.no_label.as_str()]
+    } else {
+        [msg.no_label.as_str(), msg.yes_label.as_str()]
+    };
+
+    println!();
+    println!("{}", style(prompt).bold());
+    println!();
+    let idx = Select::with_theme(theme)
+        .items(&items)
+        .default(0)
+        .interact()?;
+
+    Ok(if default_yes { idx == 0 } else { idx == 1 })
+}
+
 fn wizard_info(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messages) -> Result<()> {
     let Some(port) = prompt_serial_port(theme, msg)? else {
         return Ok(());
@@ -203,11 +226,7 @@ fn wizard_backup(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
         .backup_confirm
         .replace("{port}", &port)
         .replace("{dir}", DEFAULT_BACKUPS_DIR);
-    let confirmed = Confirm::with_theme(theme)
-        .with_prompt(prompt)
-        .default(true)
-        .interact()?;
-    if !confirmed {
+    if !prompt_yes_no(theme, &prompt, msg, true)? {
         println!("{}", msg.cancelled);
         return Ok(());
     }
@@ -220,10 +239,7 @@ fn wizard_flash(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messag
         return Ok(());
     };
 
-    let use_existing_hex = Confirm::with_theme(theme)
-        .with_prompt(&msg.flash_use_existing_hex)
-        .default(false)
-        .interact()?;
+    let use_existing_hex = prompt_yes_no(theme, &msg.flash_use_existing_hex, msg, false)?;
 
     let input_hex = if use_existing_hex {
         match prompt_hex_file(theme, &msg.flash_select_source_hex, msg)? {
@@ -245,13 +261,8 @@ fn wizard_flash(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messag
         None => println!("{}", msg.flash_summary_source_dump),
     }
     println!("{}", msg.flash_summary_checks);
-    println!();
 
-    let confirmed = Confirm::with_theme(theme)
-        .with_prompt(&msg.flash_confirm)
-        .default(false)
-        .interact()?;
-    if !confirmed {
+    if !prompt_yes_no(theme, &msg.flash_confirm, msg, false)? {
         println!("{}", msg.flash_cancelled);
         return Ok(());
     }
@@ -274,13 +285,8 @@ fn wizard_restore(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
             .replace("{path}", &backup_hex.display().to_string())
     );
     println!("{}", msg.restore_summary_port.replace("{port}", &port));
-    println!();
 
-    let confirmed = Confirm::with_theme(theme)
-        .with_prompt(&msg.restore_confirm)
-        .default(false)
-        .interact()?;
-    if !confirmed {
+    if !prompt_yes_no(theme, &msg.restore_confirm, msg, false)? {
         println!("{}", msg.restore_cancelled);
         return Ok(());
     }
