@@ -6,7 +6,7 @@
 
 | Version | Périmètre |
 | :--- | :--- |
-| **V1** | CLI Rust multiplateforme utilisant `avrdude` en dépendance, avec backup automatique de la Flash via bootloader, calcul automatique de `UpdateAuth:`, patch en mémoire vérifié par SHA-256 et flash vérifié. |
+| **V1** | CLI Rust multiplateforme (`greenup-flash`) utilisable soit en **mode assistant interactif guidé** (lancement sans argument, menus à choix multiples style Clonezilla), soit en **mode ligne de commande directe**, avec `avrdude`, backup automatique via bootloader, calcul `UpdateAuth:`, patch en mémoire vérifié par SHA-256 et flash vérifié. |
 | **V1.x** | Ajout d'une option expérimentale `--native-stk500` implémentant STK500v2 directement en Rust (sur `serialport`) pour supprimer à terme la dépendance à `avrdude`. |
 | **V2** | Support du flash sans fil via **Bluetooth Low Energy (BLE)** à travers le module u-blox NINA-B112 de la borne. |
 
@@ -31,7 +31,8 @@ Création d'un script `tools/export_patch.py` comparant le firmware officiel Leg
 Nouveau dépôt/workspace Rust réutilisant directement les briques déjà développées pour `greenup-link` :
 - **Crates réutilisées :** `greenup-protocol` et `greenup-driver` (via dépendance Git ou chemin local) pour le dialogue série `115200 8N1`, la détection de port et le parsing des réponses.
 - **Crates complémentaires :**
-  - `clap` (interface CLI),
+  - `clap` (interface CLI, sous-commande optionnelle pour basculer vers le mode interactif),
+  - `dialoguer` (menus à choix multiples, sélections de port/fichiers et confirmations style Clonezilla, compatible Windows/Linux/macOS/SSH),
   - `sha2` (contrôle SHA-256 pré-patch et post-patch),
   - `ihex` (lecture, décodage et génération Intel HEX),
   - `serde` / `serde_json` (désérialisation des manifestes de patch),
@@ -41,10 +42,33 @@ Nouveau dépôt/workspace Rust réutilisant directement les briques déjà déve
 
 ---
 
-## 3. Interface CLI (V1)
+## 3. Interface Utilisateur : Mode Interactif & Mode CLI (V1)
+
+### 3.1 Mode Assistant Interactif (lancement sans argument)
+
+Lorsque l'utilisateur lance `greenup-flash` sans aucune option (ou par **double-clic sur `greenup-flash.exe`** sous Windows), le programme démarre un **assistant guidé à menus à choix multiples** (navigation flèches ↑/↓ + Entrée, inspiré de Clonezilla) :
+
+1. **Écran d'accueil & sécurité** : affiche la version de l'outil, les patchs embarqués disponibles et un rappel visuel (*« Débranchez tout véhicule avant de continuer »*).
+2. **Menu principal** :
+   - `Mettre à jour / Patcher ma borne (Recommandé)` → lance le pipeline `flash` guidé
+   - `Diagnostiquer ma borne` → lance `info`
+   - `Sauvegarder le firmware actuel` → lance `backup`
+   - `Restaurer une sauvegarde existante` → lance `restore`
+   - `Patcher un fichier .hex hors-ligne` → lance `patch-only`
+   - `Quitter`
+3. **Sélection assistée du port série** : liste automatiquement les ports série détectés (avec description USB/fabricant si disponible) + option *« Rafraîchir la liste »* et *« Saisir manuellement »*.
+4. **Sélection assistée des fichiers** : pour `restore` (ou pour fournir le backup d'origine lors d'une mise à jour `001190` → `00119x`), l'assistant liste directement les fichiers `.hex` trouvés dans `./backups/` sous forme de menu à choix multiple (avec option de saisie d'un autre chemin).
+5. **Récapitulatif & confirmation explicite** : avant toute écriture en Flash, affiche un résumé clair (port, version actuelle → version cible, emplacement de la sauvegarde) et demande une confirmation (`Oui / Non`).
+6. **Ergonomie terminal** :
+   - En fin d'opération, retour au menu principal ou attente d'une touche (*« Appuyez sur Entrée pour quitter »*) afin que la fenêtre console ne se ferme pas instantanément après un double-clic sous Windows.
+   - Détection automatique de terminal interactif (`IsTerminal`) : si stdin n'est pas un TTY (ex. script/CI sans argument), affiche l'aide CLI et quitte proprement sans bloquer.
+
+### 3.2 Mode CLI direct (utilisateurs avancés & scripts)
+
+Toutes les fonctionnalités restent directement invocables par sous-commandes et options :
 
 ```text
-greenup-flasher <COMMAND> [OPTIONS]
+greenup-flash [COMMAND] [OPTIONS]
 ```
 
 | Commande | Options principales | Rôle |
@@ -121,11 +145,15 @@ greenup-flasher <COMMAND> [OPTIONS]
 
 ## 7. Ordre d'exécution recommandé
 
-1. **Étape 1 (dans `greenup-heart-custom`) :**
+> **Environnement de développement :** sous Windows, la compilation, les tests et la cross-compilation sont exécutés via **WSL (Ubuntu)** (comme pour `greenup-link`), où la toolchain Rust, `avrdude` et `aarch64-linux-gnu-gcc` sont déjà installés.
+
+1. **Étape 1 (dans `greenup-heart-custom`) :** *(Terminée)*
    - Créer `tools/export_patch.py`.
    - Vérifier que l'application du patch exporté sur `FirmwareBoardA-V01;19;02.hex` reproduit **octet pour octet** le même SHA-256 que `build/greenup_heart.hex`.
-2. **Étape 2 (nouveau dépôt `greenup-flasher`) :**
-   - Initialiser la CLI Rust (`clap`, `greenup-protocol`, `greenup-driver`).
+2. **Étape 2 (dépôt `greenup-flash`) :**
+   - Initialiser le dépôt et la CLI Rust (`clap`, `greenup-protocol`, `greenup-driver`). *(Fait)*
+   - Implémenter `patch-only` et valider la reconstruction Intel HEX + double SHA-256 en Rust.
    - Implémenter et valider le calcul `UpdateAuth:` sur borne réelle.
-   - Implémenter les sous-commandes `info`, `patch-only`, `backup`, `flash` et `restore`.
+   - Implémenter les sous-commandes `info`, `backup`, `flash` et `restore`.
+   - Ajouter le **mode assistant interactif** (lancement sans argument, menus à choix multiples `dialoguer` s'appuyant directement sur les mêmes fonctions métier que les sous-commandes CLI).
    - Configurer le workflow GitHub Actions pour les builds multiplateformes.
