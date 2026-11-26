@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use chrono::Local;
-use dialoguer::Confirm;
+use dialoguer::Select;
 use greenup_driver::discover_candidate_ports;
 use indicatif::{ProgressBar, ProgressStyle};
 
@@ -227,12 +227,19 @@ pub fn run_flash(
             "\n[!] Version firmware inattendue détectée ({sw_display}) : aucun patch embarqué ne s'applique à cette version."
         );
         if std::io::stdin().is_terminal() {
-            let dump_anyway = Confirm::new()
-                .with_prompt(
-                    "Le patch ne pourra pas être appliqué. Voulez-vous tout de même effectuer la sauvegarde (dump) de cette version ?",
+            println!(
+                "\n{}",
+                dialoguer::console::style(
+                    "Le patch ne pourra pas être appliqué. Voulez-vous tout de même effectuer la sauvegarde (dump) de cette version ?"
                 )
-                .default(false)
+                .bold()
+            );
+            println!();
+            let idx = Select::new()
+                .items(&["Non", "Oui"])
+                .default(0)
                 .interact()?;
+            let dump_anyway = idx == 1;
             if !dump_anyway {
                 drop(session);
                 bail!(
