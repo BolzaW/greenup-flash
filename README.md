@@ -82,6 +82,8 @@ Ce projet est un outil open-source indépendant, **non affilié à, non soutenu 
 
 ### 2. Sécurité électrique & Risques matériels
 - Une borne de recharge véhicule électrique est un **équipement de puissance manipulant des tensions et courants dangereux (230 V / 400 V — jusqu'à 32 A)**, présentant des risques graves d'**électrocution, d'arc électrique, de surchauffe et d'incendie** en cas de dysfonctionnement, d'installation non conforme ou de modification logicielle inappropriée.
+- **Toute manipulation à l'intérieur de la borne doit se faire HORS TENSION :** le port USB de la carte de puissance étant situé à l'intérieur du boîtier, **coupez impérativement l'alimentation au disjoncteur** (et vérifiez l'absence de tension) avant d'ouvrir le capot ou de brancher/débrancher le câble USB.
+- **Toute mise sous tension doit se faire CAPOT FERMÉ :** ne mettez **jamais** la borne sous tension capot ouvert. Refermez et fixez le capot avant de réarmer le disjoncteur pour lancer `greenup-flash`, puis coupez de nouveau l'alimentation avant de rouvrir la borne pour retirer le câble USB.
 - Débranchez impérativement tout véhicule avant toute lecture ou écriture en mémoire Flash (`State:A` requis).
 - N'utilisez jamais un firmware modifié sans vérifier la conformité de votre installation électrique (protections différentielles, disjoncteur, section de câble, serrage des borniers).
 
