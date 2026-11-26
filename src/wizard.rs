@@ -363,11 +363,11 @@ fn prompt_serial_port(theme: &ColorfulTheme, msg: &Messages) -> Result<Option<St
 }
 
 fn prompt_hex_file(theme: &ColorfulTheme, prompt: &str, msg: &Messages) -> Result<Option<PathBuf>> {
-    let mut backups = discover_backup_hex_files(Path::new(DEFAULT_BACKUPS_DIR));
-    backups.sort();
-    backups.reverse();
+    let mut files = discover_hex_files();
+    files.sort();
+    files.reverse();
 
-    let mut items: Vec<String> = backups.iter().map(|p| p.display().to_string()).collect();
+    let mut items: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
     let manual_idx = items.len();
     items.push(msg.hex_manual.clone());
     items.push(msg.back_to_menu.clone());
@@ -379,8 +379,8 @@ fn prompt_hex_file(theme: &ColorfulTheme, prompt: &str, msg: &Messages) -> Resul
         .default(0)
         .interact()?;
 
-    if idx < backups.len() {
-        Ok(Some(backups[idx].clone()))
+    if idx < files.len() {
+        Ok(Some(files[idx].clone()))
     } else if idx == manual_idx {
         let path_str: String = Input::with_theme(theme)
             .with_prompt(&msg.hex_manual_prompt)
@@ -396,17 +396,44 @@ fn prompt_hex_file(theme: &ColorfulTheme, prompt: &str, msg: &Messages) -> Resul
     }
 }
 
-fn discover_backup_hex_files(dir: &Path) -> Vec<PathBuf> {
+/// Découvre les fichiers `.hex` présents dans le répertoire courant (`.`) et dans `./backups/`.
+fn discover_hex_files() -> Vec<PathBuf> {
+    let mut results = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    // 1. Répertoire courant
+    collect_hex_in_dir(Path::new("."), &mut results, &mut seen);
+
+    // 2. Répertoire backups/
+    collect_hex_in_dir(Path::new(DEFAULT_BACKUPS_DIR), &mut results, &mut seen);
+
+    results
+}
+
+fn collect_hex_in_dir(
+    dir: &Path,
+    results: &mut Vec<PathBuf>,
+    seen: &mut std::collections::HashSet<PathBuf>,
+) {
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+        return;
     };
-    entries
-        .filter_map(|e| e.ok().map(|entry| entry.path()))
-        .filter(|p| {
-            p.is_file()
-                && p.extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("hex"))
-        })
-        .collect()
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file()
+            && path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("hex"))
+        {
+            let clean_path = if let Ok(stripped) = path.strip_prefix(".") {
+                stripped.to_path_buf()
+            } else {
+                path
+            };
+            if seen.insert(clean_path.clone()) {
+                results.push(clean_path);
+            }
+        }
+    }
 }
