@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::CommandFactory;
+use dialoguer::console::{Term, style};
 use dialoguer::theme::ColorfulTheme;
 use dialoguer::{Confirm, Input, Select};
 
@@ -24,10 +25,11 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang) -> Result<()> {
         return Ok(());
     }
 
-    let theme = ColorfulTheme::default();
+    let theme = make_theme();
     let mut lang = initial_lang;
     let mut msg = Messages::load(lang);
 
+    let _ = Term::stdout().clear_screen();
     print_banner(manifests, &msg);
 
     loop {
@@ -42,19 +44,20 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang) -> Result<()> {
             msg.menu_quit.as_str(),
         ];
 
+        println!("{}", style(&msg.main_prompt).bold());
+        println!();
         let selection = Select::with_theme(&theme)
-            .with_prompt(&msg.main_prompt)
             .items(&choices)
             .default(0)
             .interact()
             .context(msg.selection_cancelled.clone())?;
 
-        // Changement de langue à chaud sans pause Entrée
+        // Changement de langue à chaud avec nettoyage d'écran
         if selection == 5 {
             if let Some(new_lang) = prompt_language(&theme, lang, &msg)? {
                 lang = new_lang;
                 msg = Messages::load(lang);
-                println!();
+                let _ = Term::stdout().clear_screen();
                 print_banner(manifests, &msg);
             }
             continue;
@@ -86,6 +89,19 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang) -> Result<()> {
     }
 }
 
+fn make_theme() -> ColorfulTheme {
+    ColorfulTheme {
+        prompt_prefix: style(String::new()),
+        prompt_suffix: style(String::new()),
+        success_prefix: style(String::new()),
+        success_suffix: style(String::new()),
+        error_prefix: style(String::new()),
+        active_item_prefix: style("❯ ".to_string()).for_stderr().green(),
+        inactive_item_prefix: style("  ".to_string()).for_stderr(),
+        ..ColorfulTheme::default()
+    }
+}
+
 fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
     let title = msg
         .banner_title
@@ -104,9 +120,8 @@ fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
         println!("    {line}");
     }
     println!();
-    println!("  {}", msg.banner_safety_1);
-    println!("     {}", msg.banner_safety_2);
-    println!("  {}", msg.banner_language);
+    println!("  {}", style(&msg.banner_safety_1).yellow().bold());
+    println!("  {}", msg.banner_safety_2);
 
     let min_ver = format!("{}.{}", MIN_AVRDUDE_VERSION.0, MIN_AVRDUDE_VERSION.1);
     match check_status(None) {
@@ -140,8 +155,10 @@ fn prompt_language(theme: &ColorfulTheme, current: Lang, msg: &Messages) -> Resu
         Lang::En => 0,
     };
 
+    println!();
+    println!("{}", style(&msg.language_prompt).bold());
+    println!();
     let idx = Select::with_theme(theme)
-        .with_prompt(&msg.language_prompt)
         .items(&items)
         .default(default_idx)
         .interact()?;
@@ -210,6 +227,7 @@ fn wizard_flash(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messag
         None => println!("{}", msg.flash_summary_source_dump),
     }
     println!("{}", msg.flash_summary_checks);
+    println!();
 
     let confirmed = Confirm::with_theme(theme)
         .with_prompt(&msg.flash_confirm)
@@ -238,6 +256,7 @@ fn wizard_restore(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
             .replace("{path}", &backup_hex.display().to_string())
     );
     println!("{}", msg.restore_summary_port.replace("{port}", &port));
+    println!();
 
     let confirmed = Confirm::with_theme(theme)
         .with_prompt(&msg.restore_confirm)
@@ -293,8 +312,9 @@ fn prompt_serial_port(theme: &ColorfulTheme, msg: &Messages) -> Result<Option<St
             &msg.port_prompt
         };
 
+        println!("{}", style(prompt).bold());
+        println!();
         let idx = Select::with_theme(theme)
-            .with_prompt(prompt)
             .items(&items)
             .default(0)
             .interact()?;
@@ -302,6 +322,7 @@ fn prompt_serial_port(theme: &ColorfulTheme, msg: &Messages) -> Result<Option<St
         if idx < ports.len() {
             return Ok(Some(ports[idx].name.clone()));
         } else if idx == refresh_idx {
+            println!();
             continue;
         } else if idx == manual_idx {
             let port: String = Input::with_theme(theme)
@@ -327,8 +348,9 @@ fn prompt_hex_file(theme: &ColorfulTheme, prompt: &str, msg: &Messages) -> Resul
     items.push(msg.hex_manual.clone());
     items.push(msg.back_to_menu.clone());
 
+    println!("{}", style(prompt).bold());
+    println!();
     let idx = Select::with_theme(theme)
-        .with_prompt(prompt)
         .items(&items)
         .default(0)
         .interact()?;

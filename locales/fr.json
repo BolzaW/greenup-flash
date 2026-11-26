@@ -1,10 +1,9 @@
 {
-  "banner_title": "⚡ greenup-flash v{version} — Assistant interactif",
+  "banner_title": "greenup-flash v{version} — Assistant interactif",
   "banner_embedded_patches": "Patchs embarqués :",
-  "banner_patch_line": "• {mcu} : V{src} -> V{tgt} ({count} segments)",
-  "banner_safety_1": "⚠️  SÉCURITÉ : Débranchez TOUT véhicule de la borne",
+  "banner_patch_line": "- {mcu} : V{src} -> V{tgt} ({count} segments)",
+  "banner_safety_1": "SÉCURITÉ : Débranchez TOUT véhicule de la borne",
   "banner_safety_2": "avant toute lecture ou mise à jour firmware (State:A).",
-  "banner_language": "Langue active : Français (--lang fr|en)",
   "banner_avrdude_ok": "avrdude : OK (v{version})",
   "banner_avrdude_too_old": "avrdude : VERSION TROP ANCIENNE (v{version}, >= {min} requis) — backup/flash/restore bloqués",
   "banner_avrdude_missing": "avrdude : INTROUVABLE — backup/flash/restore bloqués ({reason})",
@@ -16,7 +15,7 @@
   "menu_backup": "Sauvegarder le firmware actuel (backup)",
   "menu_restore": "Restaurer une sauvegarde / Flasher un .hex officiel sans patch (restore)",
   "menu_patch_only": "Patcher un fichier .hex hors-ligne (patch-only)",
-  "menu_language": "🌐 Langue / Language (actuel : Français -> passer en English)",
+  "menu_language": "Langue / Language (actuel : Français -> passer en English)",
   "menu_quit": "Quitter",
 
   "goodbye": "À bientôt !",
@@ -36,13 +35,13 @@
   "flash_summary_source_file": "  - Source .hex   : {path}",
   "flash_summary_source_dump": "  - Source .hex   : Dump automatique de la borne (+ backup horodaté)",
   "flash_summary_checks": "  - Vérifications : State:A obligatoire + double SHA-256 + relecture avrdude",
-  "flash_confirm": "⚠️ ATTENTION : L'écriture en mémoire Flash va être lancée. Véhicule débranché, voulez-vous vraiment continuer ?",
+  "flash_confirm": "ATTENTION : L'écriture en mémoire Flash va être lancée. Véhicule débranché, voulez-vous vraiment continuer ?",
 
   "restore_select_hex": "Sélectionnez la sauvegarde .hex à restaurer",
   "restore_summary_title": "Récapitulatif avant restauration :",
   "restore_summary_file": "  - Fichier .hex : {path}",
   "restore_summary_port": "  - Port série   : {port}",
-  "restore_confirm": "⚠️ ATTENTION : L'écriture en mémoire Flash va être lancée. Confirmez-vous vouloir continuer ?",
+  "restore_confirm": "ATTENTION : L'écriture en mémoire Flash va être lancée. Confirmez-vous vouloir continuer ?",
 
   "patch_only_select_hex": "Sélectionnez le fichier .hex officiel en entrée",
   "patch_only_output_prompt": "Chemin du fichier .hex patché en sortie",

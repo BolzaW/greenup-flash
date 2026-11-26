@@ -359,7 +359,7 @@ fn finish_patch_and_write(
 
     println!();
     println!("====================================================");
-    println!("  ✅ FLASH TERMINÉ ET VÉRIFIÉ AVEC SUCCÈS !");
+    println!("  FLASH TERMINÉ ET VÉRIFIÉ AVEC SUCCÈS !");
     println!("====================================================");
     println!("  Version active : {active_ver}");
     println!(

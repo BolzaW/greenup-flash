@@ -1,10 +1,9 @@
 {
-  "banner_title": "⚡ greenup-flash v{version} — Interactive Wizard",
+  "banner_title": "greenup-flash v{version} — Interactive Wizard",
   "banner_embedded_patches": "Embedded patches:",
-  "banner_patch_line": "• {mcu}: V{src} -> V{tgt} ({count} segments)",
-  "banner_safety_1": "⚠️  SAFETY: Unplug ANY vehicle from the charging station",
+  "banner_patch_line": "- {mcu}: V{src} -> V{tgt} ({count} segments)",
+  "banner_safety_1": "SAFETY: Unplug ANY vehicle from the charging station",
   "banner_safety_2": "before reading or flashing firmware (State:A required).",
-  "banner_language": "Active language: English (--lang fr|en)",
   "banner_avrdude_ok": "avrdude: OK (v{version})",
   "banner_avrdude_too_old": "avrdude: VERSION TOO OLD (v{version}, >= {min} required) — backup/flash/restore blocked",
   "banner_avrdude_missing": "avrdude: NOT FOUND — backup/flash/restore blocked ({reason})",
@@ -16,7 +15,7 @@
   "menu_backup": "Backup current firmware (backup)",
   "menu_restore": "Restore a backup / Flash an official .hex without patching (restore)",
   "menu_patch_only": "Patch a .hex file offline (patch-only)",
-  "menu_language": "🌐 Language / Langue (current: English -> switch to Français)",
+  "menu_language": "Language / Langue (current: English -> switch to Français)",
   "menu_quit": "Quit",
 
   "goodbye": "Goodbye!",
@@ -36,13 +35,13 @@
   "flash_summary_source_file": "  - Source .hex  : {path}",
   "flash_summary_source_dump": "  - Source .hex  : Automatic dump from station (+ timestamped backup)",
   "flash_summary_checks": "  - Safety checks: State:A required + dual SHA-256 + avrdude verification",
-  "flash_confirm": "⚠️ WARNING: Flash memory writing is about to start. Vehicle unplugged, do you really want to continue?",
+  "flash_confirm": "WARNING: Flash memory writing is about to start. Vehicle unplugged, do you really want to continue?",
 
   "restore_select_hex": "Select the backup .hex file to restore",
   "restore_summary_title": "Summary before restore:",
   "restore_summary_file": "  - Backup .hex  : {path}",
   "restore_summary_port": "  - Serial port  : {port}",
-  "restore_confirm": "⚠️ WARNING: Flash memory writing is about to start. Confirm you want to continue?",
+  "restore_confirm": "WARNING: Flash memory writing is about to start. Confirm you want to continue?",
 
   "patch_only_select_hex": "Select the input official .hex file",
   "patch_only_output_prompt": "Output path for the patched .hex file",

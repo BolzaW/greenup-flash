@@ -56,7 +56,6 @@ pub struct Messages {
     pub banner_patch_line: String,
     pub banner_safety_1: String,
     pub banner_safety_2: String,
-    pub banner_language: String,
     pub banner_avrdude_ok: String,
     pub banner_avrdude_too_old: String,
     pub banner_avrdude_missing: String,
