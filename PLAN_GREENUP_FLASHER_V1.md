@@ -59,7 +59,13 @@ Lorsque l'utilisateur lance `greenup-flash` sans aucune option (ou par **double-
 3. **Sélection assistée du port série** : liste automatiquement les ports série détectés (avec description USB/fabricant si disponible) + option *« Rafraîchir la liste »* et *« Saisir manuellement »*.
 4. **Sélection assistée des fichiers** : pour `restore` (ou pour fournir le backup d'origine lors d'une mise à jour `001190` → `00119x`), l'assistant liste directement les fichiers `.hex` trouvés dans `./backups/` sous forme de menu à choix multiple (avec option de saisie d'un autre chemin).
 5. **Récapitulatif & confirmation explicite** : avant toute écriture en Flash, affiche un résumé clair (port, version actuelle → version cible, emplacement de la sauvegarde) et demande une confirmation (`Oui / Non`).
-6. **Ergonomie terminal** :
+6. **Internationalisation Français / Anglais (i18n)** :
+   - Tous les textes de l'interface (menus interactifs, messages guidés, avertissements sécurité) sont externalisés dans des fichiers dédiés (`locales/fr.json` et `locales/en.json`, embarqués statiquement dans le binaire via `include_str!()` et validés par struct typée + tests unitaires, sans aucune dépendance externe supplémentaire).
+   - **Choix de la langue** :
+     - Option CLI globale `--lang <fr|en>` (ex. `greenup-flash --lang en`),
+     - Entrée dédiée `Langue / Language (FR / EN)` directement dans le menu principal de l'assistant interactif permettant de basculer à chaud,
+     - Détection automatique de la langue du système (`LANG` / locale OS) par défaut avec repli sur l'anglais (`en`) ou le français (`fr`).
+7. **Ergonomie terminal** :
    - En fin d'opération, retour au menu principal ou attente d'une touche (*« Appuyez sur Entrée pour quitter »*) afin que la fenêtre console ne se ferme pas instantanément après un double-clic sous Windows.
    - Détection automatique de terminal interactif (`IsTerminal`) : si stdin n'est pas un TTY (ex. script/CI sans argument), affiche l'aide CLI et quitte proprement sans bloquer.
 
@@ -155,5 +161,6 @@ greenup-flash [COMMAND] [OPTIONS]
    - Implémenter `patch-only` et valider la reconstruction Intel HEX + double SHA-256 en Rust.
    - Implémenter et valider le calcul `UpdateAuth:` sur borne réelle.
    - Implémenter les sous-commandes `info`, `backup`, `flash` et `restore`.
-   - Ajouter le **mode assistant interactif** (lancement sans argument, menus à choix multiples `dialoguer` s'appuyant directement sur les mêmes fonctions métier que les sous-commandes CLI).
+   - Ajouter le **mode assistant interactif** (lancement sans argument, menus à choix multiples `dialoguer` s'appuyant directement sur les mêmes fonctions métier que les sous-commandes CLI). *(Fait)*
+   - Ajouter le **support bilingue Français / Anglais (i18n)** (`locales/fr.json`, `locales/en.json`, option `--lang fr|en` et entrée de bascule dans le menu principal).
    - Configurer le workflow GitHub Actions pour les builds multiplateformes.
