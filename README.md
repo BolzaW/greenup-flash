@@ -13,8 +13,9 @@
 
 ---
 
-## 🛠️ Prérequis
+## 🛠️ Prérequis & Environnement de dev
 
+- **Environnement de développement (Windows) :** Le build, les tests et la cross-compilation sont exécutés sous **WSL (Ubuntu)** — comme pour `greenup-link` — via `wsl -e bash -lc 'cargo ...'` (toolchain Rust, `avrdude` et `aarch64-linux-gnu-gcc` déjà installés côté WSL).
 - **Rust** (édition 2024, `rustc >= 1.85`)
 - **`avrdude`** installé dans le `PATH` (ou fourni via `--avrdude-path`, ou présent à côté de l'exécutable sous Windows)
 - Le dépôt frère [`greenup-link`](https://github.com/BolzaW/greenup-link) cloné au même niveau (`../greenup-link`) pour les crates `greenup-protocol` et `greenup-driver`
