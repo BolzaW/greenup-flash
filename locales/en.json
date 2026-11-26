@@ -10,7 +10,7 @@
   "banner_avrdude_unknown": "avrdude: detected (unrecognized version)",
 
   "main_prompt": "What would you like to do? (↑/↓ arrows then Enter)",
-  "menu_flash": "Update / Patch my station (Recommended)",
+  "menu_flash": "Update / Patch my station (flash) \u001b[2m[recommended]\u001b[0m",
   "menu_info": "Diagnose my station (info)",
   "menu_backup": "Backup current firmware (backup)",
   "menu_restore": "Restore a backup / Flash an official .hex without patching (restore)",

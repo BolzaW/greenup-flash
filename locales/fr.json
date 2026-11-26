@@ -10,7 +10,7 @@
   "banner_avrdude_unknown": "avrdude : détecté (version non reconnue)",
 
   "main_prompt": "Que souhaitez-vous faire ? (flèches ↑/↓ puis Entrée)",
-  "menu_flash": "Mettre à jour / Patcher ma borne (Recommandé)",
+  "menu_flash": "Mettre à jour / Patcher ma borne (flash) \u001b[2m[recommandé]\u001b[0m",
   "menu_info": "Diagnostiquer ma borne (info)",
   "menu_backup": "Sauvegarder le firmware actuel (backup)",
   "menu_restore": "Restaurer une sauvegarde / Flasher un .hex officiel sans patch (restore)",
