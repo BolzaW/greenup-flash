@@ -1,43 +1,52 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use chrono::Local;
 use greenup_driver::discover_candidate_ports;
 
-use crate::auth::{compact_version, normalize_version};
+use crate::auth::{compact_version, compute_update_auth, normalize_version};
+use crate::avrdude::AvrdudeRunner;
 use crate::cli::{Cli, Commands};
 use crate::intel_hex::{encode_intel_hex, read_intel_hex_file};
 use crate::patch::{PatchManifest, sha256_hex};
-use crate::serial_client::{SerialSession, list_serial_ports};
+use crate::serial_client::{BoardInfo, SerialSession, list_serial_ports};
+use crate::wizard;
+
+pub const DEFAULT_BACKUPS_DIR: &str = "backups";
 
 pub async fn run(cli: Cli) -> Result<()> {
     let manifests = PatchManifest::embedded_all()?;
 
-    match cli.command {
+    let Some(command) = cli.command else {
+        return wizard::run(&manifests);
+    };
+
+    match command {
         Commands::Info { port } => run_info(port.as_deref(), &manifests),
         Commands::Backup {
             port,
             out,
             avrdude_path,
         } => {
-            let _ = (&port, &out, &avrdude_path);
-            bail!("La commande `backup` reste à implémenter.")
+            let _ = run_backup(port.as_deref(), out.as_deref(), avrdude_path.as_deref())?;
+            Ok(())
         }
         Commands::Flash {
             port,
             input_hex,
             avrdude_path,
-        } => {
-            let _ = (&port, &input_hex, &avrdude_path);
-            bail!("La commande `flash` reste à implémenter.")
-        }
+        } => run_flash(
+            port.as_deref(),
+            input_hex.as_deref(),
+            avrdude_path.as_deref(),
+            &manifests,
+        ),
         Commands::Restore {
             backup_hex,
             port,
             avrdude_path,
-        } => {
-            let _ = (&backup_hex, &port, &avrdude_path);
-            bail!("La commande `restore` reste à implémenter.")
-        }
+        } => run_restore(&backup_hex, port.as_deref(), avrdude_path.as_deref()),
         Commands::PatchOnly {
             input_hex,
             output_hex,
@@ -58,22 +67,7 @@ pub fn run_patch_only(
         sha256_hex(&source_bytes)
     );
 
-    let Some(manifest) = PatchManifest::find_matching_source(manifests, &source_bytes) else {
-        let known: Vec<String> = manifests
-            .iter()
-            .map(|m| {
-                format!(
-                    "V{} ({} octets, SHA-256 {})",
-                    m.source_version, m.source_size, m.source_sha256
-                )
-            })
-            .collect();
-        bail!(
-            "Aucun patch embarqué ne correspond à ce fichier source.\n\
-             Firmwares sources reconnus :\n  - {}",
-            known.join("\n  - ")
-        );
-    };
+    let manifest = find_manifest_or_err(manifests, &source_bytes)?;
 
     println!(
         "[+] Firmware officiel reconnu : V{} -> V{} ({} segments)",
@@ -113,10 +107,330 @@ pub fn run_patch_only(
 }
 
 pub fn run_info(requested_port: Option<&str>, manifests: &[PatchManifest]) -> Result<()> {
-    let detected = list_serial_ports();
-    let target_port = match requested_port {
-        Some(p) if !p.trim().is_empty() => p.trim().to_string(),
+    let target_port = resolve_target_port(requested_port)?;
+
+    println!("[*] Connexion à la borne sur {target_port} (115200 8N1)...");
+    let mut session = SerialSession::open(&target_port)?;
+    let info = session.probe_board_info()?;
+    drop(session);
+
+    print_board_info(&info, manifests);
+    Ok(())
+}
+
+pub fn run_backup(
+    requested_port: Option<&str>,
+    explicit_out: Option<&Path>,
+    avrdude_path: Option<&Path>,
+) -> Result<PathBuf> {
+    let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
+    let target_port = resolve_target_port(requested_port)?;
+
+    println!("[*] Pré-checks sur {target_port}...");
+    let info = probe_and_arm_bootloader(&target_port)?;
+
+    let version_tag = info
+        .software_version
+        .as_deref()
+        .map(compact_version)
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "unknown".to_string());
+
+    let backup_path = match explicit_out {
+        Some(path) => path.to_path_buf(),
+        None => build_timestamped_backup_path(&version_tag),
+    };
+
+    println!(
+        "[*] Lecture de la Flash via avrdude -> {} ...",
+        backup_path.display()
+    );
+    avrdude.read_flash(&target_port, &backup_path)?;
+
+    let dumped = read_intel_hex_file(&backup_path)?;
+    let digest = sha256_hex(&dumped);
+    println!("[+] Sauvegarde terminée !");
+    println!("    - Fichier : {}", backup_path.display());
+    println!("    - Taille  : {} octets", dumped.len());
+    println!("    - SHA-256 : {digest}");
+
+    Ok(backup_path)
+}
+
+pub fn run_flash(
+    requested_port: Option<&str>,
+    input_hex: Option<&Path>,
+    avrdude_path: Option<&Path>,
+    manifests: &[PatchManifest],
+) -> Result<()> {
+    // Étape 1 — Pré-checks
+    let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
+    let target_port = resolve_target_port(requested_port)?;
+
+    println!("[*] Étape 1/5 — Pré-checks sur {target_port}...");
+    let mut session = SerialSession::open(&target_port)?;
+    let info = session.probe_board_info()?;
+    ensure_idle_state_a(&info)?;
+
+    let current_ver_compact = info
+        .software_version
+        .as_deref()
+        .map(compact_version)
+        .unwrap_or_default();
+    let already_patched = manifests
+        .iter()
+        .any(|m| m.target_version == current_ver_compact);
+
+    if already_patched && input_hex.is_none() {
+        drop(session);
+        bail!(
+            "Cette borne exécute déjà le firmware custom V{current_ver_compact}.\n\
+             Pour la mettre à jour, fournissez votre sauvegarde officielle d'origine via :\n\
+             greenup-flash flash --port {target_port} --input-hex ./{DEFAULT_BACKUPS_DIR}/backup_011902_....hex"
+        );
+    }
+
+    let identity = info.to_auth_identity()?;
+    let auth_code = compute_update_auth(&identity)?;
+
+    // Étape 2 & 3 — Dump Flash (si --input-hex non fourni) + Patch en mémoire
+    if let Some(hex_path) = input_hex {
+        println!(
+            "[*] Étape 2/5 — Chargement du firmware source fourni : {}",
+            hex_path.display()
+        );
+        let source_bytes = read_intel_hex_file(hex_path)?;
+        return finish_patch_and_write(
+            &avrdude,
+            &target_port,
+            &source_bytes,
+            None,
+            false,
+            Some(session),
+            &auth_code,
+            manifests,
+        );
+    }
+
+    println!("[*] Étape 2/5 — Armement du bootloader pour sauvegarde préalable...");
+    session.arm_bootloader(&auth_code)?;
+    drop(session);
+    std::thread::sleep(Duration::from_millis(150));
+
+    let backup_path = build_timestamped_backup_path(if current_ver_compact.is_empty() {
+        "unknown"
+    } else {
+        &current_ver_compact
+    });
+    println!(
+        "[*] Étape 3/5 — Lecture Flash vers {} ...",
+        backup_path.display()
+    );
+    avrdude.read_flash(&target_port, &backup_path)?;
+    let bytes = read_intel_hex_file(&backup_path)?;
+    println!(
+        "[+] Sauvegarde conservée : {} ({} octets)",
+        backup_path.display(),
+        bytes.len()
+    );
+
+    // Réouverture différée après redémarrage pour la phase d'écriture
+    finish_patch_and_write(
+        &avrdude,
+        &target_port,
+        &bytes,
+        Some(&backup_path),
+        true,
+        None,
+        &auth_code,
+        manifests,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_patch_and_write(
+    avrdude: &AvrdudeRunner,
+    target_port: &str,
+    source_bytes: &[u8],
+    backup_path: Option<&Path>,
+    needs_reboot_wait_before_write: bool,
+    active_session: Option<SerialSession>,
+    auth_code: &str,
+    manifests: &[PatchManifest],
+) -> Result<()> {
+    // Vérification SHA-256 source + application du patch en mémoire + vérification SHA-256 cible
+    let manifest = find_manifest_or_err(manifests, source_bytes)?;
+    println!(
+        "[+] Empreinte SHA-256 source validée (V{} -> V{}). Application du patch en mémoire...",
+        manifest.source_version, manifest.target_version
+    );
+    let patched_bytes = manifest
+        .apply(source_bytes)
+        .context("Échec de vérification d'intégrité lors du patch en mémoire")?;
+    println!(
+        "[+] Empreinte SHA-256 cible validée ({}).",
+        manifest.target_sha256
+    );
+
+    let temp_hex_path = std::env::temp_dir().join(format!(
+        "greenup_flash_patched_{}_{}.hex",
+        manifest.target_version,
+        Local::now().format("%Y%m%d_%H%M%S")
+    ));
+    let ihex_content = encode_intel_hex(&patched_bytes)?;
+    std::fs::write(&temp_hex_path, ihex_content).with_context(|| {
+        format!(
+            "Impossible d'écrire le fichier temporaire : {}",
+            temp_hex_path.display()
+        )
+    })?;
+
+    // Étape 4 — Armement bootloader + Flash & vérification avrdude
+    let write_result = (|| -> Result<()> {
+        if needs_reboot_wait_before_write {
+            println!("[*] Étape 4/5 — Attente du redémarrage de la borne avant écriture...");
+            let mut session = wait_for_board_ready(target_port, Duration::from_secs(12))?;
+            session.arm_bootloader(auth_code)?;
+            drop(session);
+        } else if let Some(mut session) = active_session {
+            println!("[*] Étape 4/5 — Armement du bootloader avant écriture...");
+            session.arm_bootloader(auth_code)?;
+            drop(session);
+        }
+        std::thread::sleep(Duration::from_millis(150));
+
+        println!("[*] Écriture et vérification Flash via avrdude...");
+        avrdude.write_flash(target_port, &temp_hex_path)?;
+        Ok(())
+    })();
+
+    let _ = std::fs::remove_file(&temp_hex_path);
+    write_result?;
+
+    // Étape 5 — Validation post-flash
+    println!("[*] Étape 5/5 — Attente du redémarrage du firmware patché...");
+    let mut post_session = wait_for_board_ready(target_port, Duration::from_secs(12))?;
+    let post_info = post_session.probe_board_info()?;
+    drop(post_session);
+
+    let active_ver = post_info
+        .software_version
+        .as_deref()
+        .map(normalize_version)
+        .unwrap_or_else(|| "<non reçu>".to_string());
+
+    println!();
+    println!("====================================================");
+    println!("  ✅ FLASH TERMINÉ ET VÉRIFIÉ AVEC SUCCÈS !");
+    println!("====================================================");
+    println!("  Version active : {active_ver}");
+    println!(
+        "  État borne     : {}",
+        post_info.state.as_deref().unwrap_or("<non reçu>")
+    );
+    if let Some(bp) = backup_path {
+        println!("  Backup conservé: {}", bp.display());
+    }
+    println!("====================================================");
+
+    Ok(())
+}
+
+pub fn run_restore(
+    backup_hex: &Path,
+    requested_port: Option<&str>,
+    avrdude_path: Option<&Path>,
+) -> Result<()> {
+    let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
+
+    println!(
+        "[*] Validation du fichier de sauvegarde : {}",
+        backup_hex.display()
+    );
+    let raw = read_intel_hex_file(backup_hex)?;
+    println!(
+        "    Taille : {} octets | SHA-256 : {}",
+        raw.len(),
+        sha256_hex(&raw)
+    );
+
+    let target_port = resolve_target_port(requested_port)?;
+    println!("[*] Connexion et pré-checks sur {target_port}...");
+    let _info = probe_and_arm_bootloader(&target_port)?;
+
+    println!("[*] Restauration et vérification Flash via avrdude...");
+    avrdude.write_flash(&target_port, backup_hex)?;
+
+    println!("[*] Attente du redémarrage de la borne...");
+    let mut post_session = wait_for_board_ready(&target_port, Duration::from_secs(12))?;
+    let post_info = post_session.probe_board_info()?;
+    drop(post_session);
+
+    let active_ver = post_info
+        .software_version
+        .as_deref()
+        .map(normalize_version)
+        .unwrap_or_else(|| "<non reçu>".to_string());
+    println!("[+] Restauration réussie ! Version active : {active_ver}");
+
+    Ok(())
+}
+
+fn probe_and_arm_bootloader(target_port: &str) -> Result<BoardInfo> {
+    let mut session = SerialSession::open(target_port)?;
+    let info = session.probe_board_info()?;
+    ensure_idle_state_a(&info)?;
+
+    let identity = info.to_auth_identity()?;
+    let auth_code = compute_update_auth(&identity)?;
+    println!("[*] Envoi de UpdateAuth:... pour armer le bootloader...");
+    session.arm_bootloader(&auth_code)?;
+    println!("[+] Bootloader armé (UpdateCodeOK). Libération du port série...");
+    drop(session);
+    std::thread::sleep(Duration::from_millis(150));
+
+    Ok(info)
+}
+
+fn wait_for_board_ready(port: &str, timeout: Duration) -> Result<SerialSession> {
+    std::thread::sleep(Duration::from_secs(3));
+    let deadline = Instant::now() + timeout;
+
+    while Instant::now() < deadline {
+        if let Ok(mut session) = SerialSession::open(port)
+            && let Ok(Some(true)) = session.query_until(
+                &greenup_protocol::Command::Ping,
+                Duration::from_millis(800),
+                |_, ev| matches!(ev, greenup_protocol::ProtocolEvent::Pong).then_some(true),
+            )
+        {
+            return Ok(session);
+        }
+        std::thread::sleep(Duration::from_millis(400));
+    }
+
+    bail!(
+        "La borne sur '{port}' n'a pas répondu après redémarrage dans le délai imparti ({} s).",
+        timeout.as_secs()
+    )
+}
+
+fn ensure_idle_state_a(info: &BoardInfo) -> Result<()> {
+    if !info.is_idle_state_a() {
+        let state = info.state.as_deref().unwrap_or("<inconnu>");
+        bail!(
+            "Opération refusée par sécurité : la borne n'est pas au repos (State:{state} au lieu de State:A).\n\
+             Débranchez impérativement tout véhicule puis réessayez."
+        );
+    }
+    Ok(())
+}
+
+fn resolve_target_port(requested_port: Option<&str>) -> Result<String> {
+    match requested_port {
+        Some(p) if !p.trim().is_empty() => Ok(p.trim().to_string()),
         _ => {
+            let detected = list_serial_ports();
             if detected.is_empty() {
                 bail!(
                     "Aucun port série détecté sur la machine. \
@@ -124,17 +438,45 @@ pub fn run_info(requested_port: Option<&str>, manifests: &[PatchManifest]) -> Re
                 );
             }
             let (candidate, _) = discover_candidate_ports(None, None);
-            candidate
+            Ok(candidate)
         }
-    };
+    }
+}
 
-    println!("[*] Connexion à la borne sur {target_port} (115200 8N1)...");
-    let mut session = SerialSession::open(&target_port)?;
-    let info = session.probe_board_info()?;
+fn build_timestamped_backup_path(version_tag: &str) -> PathBuf {
+    let ts = Local::now().format("%Y%m%d_%H%M%S");
+    PathBuf::from(DEFAULT_BACKUPS_DIR).join(format!("backup_{version_tag}_{ts}.hex"))
+}
 
+fn find_manifest_or_err<'a>(
+    manifests: &'a [PatchManifest],
+    source_bytes: &[u8],
+) -> Result<&'a PatchManifest> {
+    if let Some(manifest) = PatchManifest::find_matching_source(manifests, source_bytes) {
+        return Ok(manifest);
+    }
+
+    let known: Vec<String> = manifests
+        .iter()
+        .map(|m| {
+            format!(
+                "V{} ({} octets, SHA-256 {})",
+                m.source_version, m.source_size, m.source_sha256
+            )
+        })
+        .collect();
+    bail!(
+        "Aucun patch embarqué ne correspond à cette image source (arrêt immédiat sans écriture).\n\
+         Firmwares sources reconnus :\n  - {}",
+        known.join("\n  - ")
+    );
+}
+
+fn print_board_info(info: &BoardInfo, manifests: &[PatchManifest]) {
     fn display_opt(opt: &Option<String>) -> &str {
         opt.as_deref().unwrap_or("<non reçu>")
     }
+
     let sw_display = info
         .software_version
         .as_deref()
@@ -200,6 +542,4 @@ pub fn run_info(requested_port: Option<&str>, manifests: &[PatchManifest]) -> Re
             );
         }
     }
-
-    Ok(())
 }

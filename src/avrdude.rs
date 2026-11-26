@@ -1,10 +1,190 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 pub const ATMEGA2560_PART: &str = "m2560";
 pub const STK500V2_PROGRAMMER: &str = "wiring";
 pub const BOOTLOADER_BAUD: u32 = 115_200;
+
+/// Exécuteur `avrdude` configuré pour l'ATmega2560 via bootloader STK500v2 (`wiring`).
+#[derive(Debug, Clone)]
+pub struct AvrdudeRunner {
+    pub binary: PathBuf,
+    pub config_path: Option<PathBuf>,
+}
+
+impl AvrdudeRunner {
+    /// Localise `avrdude` et vérifie qu'il est exécutable (`avrdude -?`).
+    pub fn locate_and_verify(explicit_path: Option<&Path>) -> Result<Self> {
+        let binary = resolve_avrdude_binary(explicit_path)?;
+        let config_path = find_adjacent_conf(&binary);
+
+        let runner = Self {
+            binary,
+            config_path,
+        };
+        runner.verify_available()?;
+        Ok(runner)
+    }
+
+    /// Vérifie qu'`avrdude` répond correctement sur la machine.
+    pub fn verify_available(&self) -> Result<()> {
+        let output = Command::new(&self.binary).arg("-?").output().map_err(|e| {
+            anyhow::anyhow!(
+                "Impossible d'exécuter avrdude ('{}') : {e}.\n\
+                 Installez avrdude (ex: `sudo apt install avrdude` / `brew install avrdude`) \
+                 ou précisez son chemin via --avrdude-path <PATH>.",
+                self.binary.display()
+            )
+        })?;
+
+        // `avrdude -?` peut retourner 0 ou 1 selon les versions tout en affichant l'usage sur stderr.
+        let combined = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if !combined.to_ascii_lowercase().contains("avrdude") {
+            bail!(
+                "L'exécutable '{}' ne semble pas être avrdude.",
+                self.binary.display()
+            );
+        }
+        Ok(())
+    }
+
+    /// Construit la liste d'arguments commune pour une opération Flash (`r` ou `w`).
+    pub fn build_flash_args(&self, port: &str, op: char, hex_path: &Path) -> Vec<OsString> {
+        let mut args: Vec<OsString> = Vec::new();
+        if let Some(conf) = &self.config_path {
+            args.push(OsString::from("-C"));
+            args.push(conf.as_os_str().to_os_string());
+        }
+        args.push(OsString::from("-p"));
+        args.push(OsString::from(ATMEGA2560_PART));
+        args.push(OsString::from("-c"));
+        args.push(OsString::from(STK500V2_PROGRAMMER));
+        args.push(OsString::from("-P"));
+        args.push(OsString::from(port));
+        args.push(OsString::from("-b"));
+        args.push(OsString::from(BOOTLOADER_BAUD.to_string()));
+        args.push(OsString::from("-D"));
+        args.push(OsString::from("-U"));
+
+        let mut u_arg = OsString::from(format!("flash:{op}:"));
+        u_arg.push(hex_path.as_os_str());
+        u_arg.push(":i");
+        args.push(u_arg);
+
+        args
+    }
+
+    /// Lit l'intégralité de la mémoire Flash de l'ATmega2560 et l'enregistre en Intel HEX.
+    pub fn read_flash(&self, port: &str, output_hex: &Path) -> Result<()> {
+        if let Some(parent) = output_hex.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).with_context(|| {
+                format!(
+                    "Impossible de créer le répertoire de sauvegarde : {}",
+                    parent.display()
+                )
+            })?;
+        }
+
+        let args = self.build_flash_args(port, 'r', output_hex);
+        let output = Command::new(&self.binary)
+            .args(&args)
+            .output()
+            .with_context(|| {
+                format!(
+                    "Échec du lancement d'avrdude en lecture ('{}')",
+                    self.binary.display()
+                )
+            })?;
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if !stderr.trim().is_empty() {
+            eprintln!("{stderr}");
+        }
+
+        if !output.status.success() {
+            bail!(
+                "avrdude a échoué lors de la lecture Flash (code {:?}).",
+                output.status.code()
+            );
+        }
+
+        let meta = std::fs::metadata(output_hex).with_context(|| {
+            format!(
+                "avrdude a terminé sans créer le fichier de sauvegarde attendu : {}",
+                output_hex.display()
+            )
+        })?;
+        if meta.len() == 0 {
+            bail!(
+                "Le fichier de sauvegarde généré par avrdude est vide : {}",
+                output_hex.display()
+            );
+        }
+
+        Ok(())
+    }
+
+    /// Écrit un fichier Intel HEX en Flash et vérifie la confirmation de relecture (`verified`).
+    pub fn write_flash(&self, port: &str, input_hex: &Path) -> Result<()> {
+        if !input_hex.is_file() {
+            bail!(
+                "Fichier Intel HEX introuvable pour le flash : {}",
+                input_hex.display()
+            );
+        }
+
+        let args = self.build_flash_args(port, 'w', input_hex);
+        let output = Command::new(&self.binary)
+            .args(&args)
+            .output()
+            .with_context(|| {
+                format!(
+                    "Échec du lancement d'avrdude en écriture ('{}')",
+                    self.binary.display()
+                )
+            })?;
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if !stdout.trim().is_empty() {
+            println!("{stdout}");
+        }
+        if !stderr.trim().is_empty() {
+            eprintln!("{stderr}");
+        }
+
+        if !output.status.success() {
+            bail!(
+                "avrdude a échoué lors du flash (code {:?}).",
+                output.status.code()
+            );
+        }
+
+        if !output_confirms_verification(&stdout, &stderr) {
+            bail!(
+                "avrdude s'est terminé sans confirmation explicite de vérification ('verified'). \
+                 Contrôlez la sortie ci-dessus."
+            );
+        }
+
+        Ok(())
+    }
+}
+
+/// Vérifie que la sortie d'`avrdude` contient bien la confirmation de relecture Flash.
+pub fn output_confirms_verification(stdout: &str, stderr: &str) -> bool {
+    let combined = format!("{stdout}\n{stderr}").to_ascii_lowercase();
+    combined.contains("verified")
+}
 
 /// Localise l'exécutable `avrdude` (chemin explicite, dossier courant de l'exécutable, ou `PATH`).
 pub fn resolve_avrdude_binary(explicit_path: Option<&Path>) -> Result<PathBuf> {
@@ -34,4 +214,59 @@ pub fn resolve_avrdude_binary(explicit_path: Option<&Path>) -> Result<PathBuf> {
     }
 
     Ok(PathBuf::from(bin_name))
+}
+
+fn find_adjacent_conf(binary: &Path) -> Option<PathBuf> {
+    let dir = binary.parent()?;
+    if dir.as_os_str().is_empty() {
+        return None;
+    }
+    let conf = dir.join("avrdude.conf");
+    conf.is_file().then_some(conf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_expected_avrdude_args() {
+        let runner = AvrdudeRunner {
+            binary: PathBuf::from("avrdude"),
+            config_path: None,
+        };
+        let args = runner.build_flash_args("/dev/ttyUSB0", 'r', Path::new("backups/test.hex"));
+        let as_strings: Vec<String> = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            as_strings,
+            vec![
+                "-p",
+                "m2560",
+                "-c",
+                "wiring",
+                "-P",
+                "/dev/ttyUSB0",
+                "-b",
+                "115200",
+                "-D",
+                "-U",
+                "flash:r:backups/test.hex:i",
+            ]
+        );
+    }
+
+    #[test]
+    fn detects_verified_keyword_in_avrdude_output() {
+        assert!(output_confirms_verification(
+            "",
+            "avrdude: 152673 bytes of flash verified"
+        ));
+        assert!(!output_confirms_verification(
+            "",
+            "avrdude: verification error"
+        ));
+    }
 }

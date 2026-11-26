@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 /// Sauvegarde, patch en mémoire et flash sécurisé des bornes Legrand Green'up Premium (ATmega2560).
+///
+/// Lancé sans sous-commande dans un terminal interactif, démarre l'assistant guidé à choix multiples.
 #[derive(Debug, Parser)]
 #[command(
     name = "greenup-flash",
@@ -12,7 +14,7 @@ use clap::{Parser, Subcommand};
 )]
 pub struct Cli {
     #[command(subcommand)]
-    pub command: Commands,
+    pub command: Option<Commands>,
 }
 
 #[derive(Debug, Subcommand)]
