@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod avrdude;
+pub mod bootloader_debug;
 pub mod cli;
 pub mod commands;
 pub mod i18n;

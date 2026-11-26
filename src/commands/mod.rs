@@ -9,6 +9,7 @@ use greenup_driver::discover_candidate_ports;
 
 use crate::auth::{compact_version, compute_update_auth, normalize_version};
 use crate::avrdude::AvrdudeRunner;
+use crate::bootloader_debug;
 use crate::cli::{Cli, Commands};
 use crate::i18n::Lang;
 use crate::intel_hex::{encode_intel_hex, read_intel_hex_file};
@@ -24,7 +25,7 @@ pub async fn run(cli: Cli) -> Result<()> {
     let lang = cli.lang.unwrap_or_else(Lang::detect_system);
 
     let Some(command) = cli.command else {
-        return wizard::run(&manifests, lang);
+        return wizard::run(&manifests, lang, cli.debug);
     };
 
     match command {
@@ -56,6 +57,10 @@ pub async fn run(cli: Cli) -> Result<()> {
             input_hex,
             output_hex,
         } => run_patch_only(&input_hex, &output_hex, &manifests),
+        Commands::DebugBootloader { port } => {
+            let target_port = resolve_target_port(port.as_deref())?;
+            bootloader_debug::run_debug_menu(&target_port)
+        }
     }
 }
 

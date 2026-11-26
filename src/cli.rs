@@ -19,6 +19,10 @@ pub struct Cli {
     #[arg(long, value_enum, global = true)]
     pub lang: Option<Lang>,
 
+    /// Active le menu de diagnostic bootloader STK500v2 dans l'assistant interactif
+    #[arg(long, global = true)]
+    pub debug: bool,
+
     #[command(subcommand)]
     pub command: Option<Commands>,
 }
@@ -83,5 +87,12 @@ pub enum Commands {
 
         /// Fichier Intel HEX patché en sortie
         output_hex: PathBuf,
+    },
+
+    /// Ouvre le menu de diagnostic bootloader STK500v2 (CMD_SIGN_ON, LEAVE_PROGMODE, DTR/RTS...)
+    DebugBootloader {
+        /// Port série de la borne (ex: /dev/ttyUSB0, COM3). Auto-détecté si omis.
+        #[arg(short, long)]
+        port: Option<String>,
     },
 }

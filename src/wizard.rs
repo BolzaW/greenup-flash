@@ -8,6 +8,7 @@ use dialoguer::theme::ColorfulTheme;
 use dialoguer::{Confirm, Input, Select};
 
 use crate::avrdude::{AvrdudeStatus, MIN_AVRDUDE_VERSION, check_status};
+use crate::bootloader_debug;
 use crate::cli::Cli;
 use crate::commands::{
     DEFAULT_BACKUPS_DIR, run_backup, run_flash, run_info, run_patch_only, run_restore,
@@ -17,7 +18,7 @@ use crate::patch::PatchManifest;
 use crate::serial_client::list_serial_ports;
 
 /// Démarre l'assistant interactif à choix multiples (style Clonezilla) en FR ou EN.
-pub fn run(manifests: &[PatchManifest], initial_lang: Lang) -> Result<()> {
+pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) -> Result<()> {
     if !std::io::stdin().is_terminal() {
         let mut cmd = Cli::command();
         cmd.print_help()?;
@@ -34,15 +35,22 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang) -> Result<()> {
 
     loop {
         println!();
-        let choices = [
+        let mut choices: Vec<&str> = vec![
             msg.menu_flash.as_str(),
             msg.menu_info.as_str(),
             msg.menu_backup.as_str(),
             msg.menu_restore.as_str(),
             msg.menu_patch_only.as_str(),
             msg.menu_language.as_str(),
-            msg.menu_quit.as_str(),
         ];
+        let debug_idx = if debug_mode {
+            let idx = choices.len();
+            choices.push("[DEBUG] Diagnostic Bootloader STK500v2");
+            Some(idx)
+        } else {
+            None
+        };
+        choices.push(msg.menu_quit.as_str());
 
         println!("{}", style(&msg.main_prompt).bold());
         println!();
@@ -60,6 +68,16 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang) -> Result<()> {
                 let _ = Term::stdout().clear_screen();
                 print_banner(manifests, &msg);
             }
+            continue;
+        }
+
+        if Some(selection) == debug_idx {
+            println!();
+            if let Some(port) = prompt_serial_port(&theme, &msg)? {
+                let _ = bootloader_debug::run_debug_menu(&port);
+            }
+            let _ = Term::stdout().clear_screen();
+            print_banner(manifests, &msg);
             continue;
         }
 
