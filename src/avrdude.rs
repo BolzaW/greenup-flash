@@ -7,6 +7,26 @@ use anyhow::{Context, Result, bail};
 pub const ATMEGA2560_PART: &str = "m2560";
 pub const STK500V2_PROGRAMMER: &str = "wiring";
 pub const BOOTLOADER_BAUD: u32 = 115_200;
+pub const MIN_AVRDUDE_VERSION: (u32, u32) = (6, 3);
+
+/// État de disponibilité et de compatibilité d'`avrdude` sur la machine.
+#[derive(Debug, Clone)]
+pub enum AvrdudeStatus {
+    Ready {
+        binary: PathBuf,
+        version_raw: String,
+    },
+    TooOld {
+        binary: PathBuf,
+        version_raw: String,
+    },
+    UnknownVersion {
+        binary: PathBuf,
+    },
+    Missing {
+        reason: String,
+    },
+}
 
 /// Exécuteur `avrdude` configuré pour l'ATmega2560 via bootloader STK500v2 (`wiring`).
 #[derive(Debug, Clone)]
@@ -15,8 +35,80 @@ pub struct AvrdudeRunner {
     pub config_path: Option<PathBuf>,
 }
 
+/// Inspecte la présence et la version d'`avrdude` sans bloquer (pour le bandeau d'accueil).
+pub fn check_status(explicit_path: Option<&Path>) -> AvrdudeStatus {
+    let binary = match resolve_avrdude_binary(explicit_path) {
+        Ok(b) => b,
+        Err(e) => {
+            return AvrdudeStatus::Missing {
+                reason: e.to_string(),
+            };
+        }
+    };
+
+    let output = match Command::new(&binary).arg("-?").output() {
+        Ok(out) => out,
+        Err(e) => {
+            return AvrdudeStatus::Missing {
+                reason: format!("Impossible d'exécuter '{}': {e}", binary.display()),
+            };
+        }
+    };
+
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    if !combined.to_ascii_lowercase().contains("avrdude") {
+        return AvrdudeStatus::Missing {
+            reason: format!(
+                "L'exécutable '{}' ne semble pas être avrdude.",
+                binary.display()
+            ),
+        };
+    }
+
+    match parse_avrdude_version(&combined) {
+        Some((major, minor, raw)) => {
+            if (major, minor) >= MIN_AVRDUDE_VERSION {
+                AvrdudeStatus::Ready {
+                    binary,
+                    version_raw: raw,
+                }
+            } else {
+                AvrdudeStatus::TooOld {
+                    binary,
+                    version_raw: raw,
+                }
+            }
+        }
+        None => AvrdudeStatus::UnknownVersion { binary },
+    }
+}
+
+/// Extrait `(major, minor, raw_str)` depuis la sortie d'`avrdude -?`.
+pub fn parse_avrdude_version(output: &str) -> Option<(u32, u32, String)> {
+    let lower = output.to_ascii_lowercase();
+    let idx = lower.find("avrdude version ")?;
+    let after = &output[idx + "avrdude version ".len()..];
+    let token = after
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .next()?
+        .trim();
+    if token.is_empty() {
+        return None;
+    }
+
+    let numeric_part = token.split(['-', '+']).next().unwrap_or(token);
+    let mut parts = numeric_part.split('.');
+    let major: u32 = parts.next()?.parse().ok()?;
+    let minor: u32 = parts.next().unwrap_or("0").parse().ok()?;
+    Some((major, minor, token.to_string()))
+}
+
 impl AvrdudeRunner {
-    /// Localise `avrdude` et vérifie qu'il est exécutable (`avrdude -?`).
+    /// Localise `avrdude`, vérifie qu'il est exécutable et contrôle la version minimale (`>= 6.3`).
     pub fn locate_and_verify(explicit_path: Option<&Path>) -> Result<Self> {
         let binary = resolve_avrdude_binary(explicit_path)?;
         let config_path = find_adjacent_conf(&binary);
@@ -29,20 +121,21 @@ impl AvrdudeRunner {
         Ok(runner)
     }
 
-    /// Vérifie qu'`avrdude` répond correctement sur la machine.
+    /// Vérifie qu'`avrdude` répond et respecte la version minimale requise (`>= 6.3`).
     pub fn verify_available(&self) -> Result<()> {
         let output = Command::new(&self.binary).arg("-?").output().map_err(|e| {
             anyhow::anyhow!(
                 "Impossible d'exécuter avrdude ('{}') : {e}.\n\
-                 Installez avrdude (ex: `sudo apt install avrdude` / `brew install avrdude`) \
+                 Installez avrdude >= {}.{} (ex: `sudo apt install avrdude` / `brew install avrdude`) \
                  ou précisez son chemin via --avrdude-path <PATH>.",
-                self.binary.display()
+                self.binary.display(),
+                MIN_AVRDUDE_VERSION.0,
+                MIN_AVRDUDE_VERSION.1,
             )
         })?;
 
-        // `avrdude -?` peut retourner 0 ou 1 selon les versions tout en affichant l'usage sur stderr.
         let combined = format!(
-            "{}{}",
+            "{}\n{}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
@@ -50,6 +143,16 @@ impl AvrdudeRunner {
             bail!(
                 "L'exécutable '{}' ne semble pas être avrdude.",
                 self.binary.display()
+            );
+        }
+
+        if let Some((major, minor, raw)) = parse_avrdude_version(&combined)
+            && (major, minor) < MIN_AVRDUDE_VERSION
+        {
+            bail!(
+                "Version d'avrdude trop ancienne ({raw}) : la version >= {}.{} est requise pour l'ATmega2560 (> 128 Ko).",
+                MIN_AVRDUDE_VERSION.0,
+                MIN_AVRDUDE_VERSION.1,
             );
         }
         Ok(())
@@ -268,5 +371,27 @@ mod tests {
             "",
             "avrdude: verification error"
         ));
+    }
+
+    #[test]
+    fn parses_avrdude_versions() {
+        assert_eq!(
+            parse_avrdude_version(
+                "avrdude version 7.1, URL: <https://github.com/avrdudes/avrdude>"
+            ),
+            Some((7, 1, "7.1".to_string()))
+        );
+        assert_eq!(
+            parse_avrdude_version("avrdude version 6.3-20190619"),
+            Some((6, 3, "6.3-20190619".to_string()))
+        );
+        assert_eq!(
+            parse_avrdude_version("avrdude version 6.1"),
+            Some((6, 1, "6.1".to_string()))
+        );
+        assert!(parse_avrdude_version("avrdude version 6.1").unwrap().0 >= 6);
+        assert!((6, 1) < MIN_AVRDUDE_VERSION);
+        assert!((6, 3) >= MIN_AVRDUDE_VERSION);
+        assert!((7, 1) >= MIN_AVRDUDE_VERSION);
     }
 }

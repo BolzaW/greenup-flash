@@ -6,6 +6,7 @@ use clap::CommandFactory;
 use dialoguer::theme::ColorfulTheme;
 use dialoguer::{Confirm, Input, Select};
 
+use crate::avrdude::{AvrdudeStatus, MIN_AVRDUDE_VERSION, check_status};
 use crate::cli::Cli;
 use crate::commands::{
     DEFAULT_BACKUPS_DIR, run_backup, run_flash, run_info, run_patch_only, run_restore,
@@ -106,6 +107,29 @@ fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
     println!("  {}", msg.banner_safety_1);
     println!("     {}", msg.banner_safety_2);
     println!("  {}", msg.banner_language);
+
+    let min_ver = format!("{}.{}", MIN_AVRDUDE_VERSION.0, MIN_AVRDUDE_VERSION.1);
+    match check_status(None) {
+        AvrdudeStatus::Ready { version_raw, .. } => {
+            let line = msg.banner_avrdude_ok.replace("{version}", &version_raw);
+            println!("  \x1b[32m{line}\x1b[0m");
+        }
+        AvrdudeStatus::TooOld { version_raw, .. } => {
+            let line = msg
+                .banner_avrdude_too_old
+                .replace("{version}", &version_raw)
+                .replace("{min}", &min_ver);
+            println!("  \x1b[31m{line}\x1b[0m");
+        }
+        AvrdudeStatus::Missing { reason } => {
+            let line = msg.banner_avrdude_missing.replace("{reason}", &reason);
+            println!("  \x1b[31m{line}\x1b[0m");
+        }
+        AvrdudeStatus::UnknownVersion { .. } => {
+            println!("  \x1b[33m{}\x1b[0m", msg.banner_avrdude_unknown);
+        }
+    }
+
     println!("==============================================================");
 }
 

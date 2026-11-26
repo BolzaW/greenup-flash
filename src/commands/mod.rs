@@ -1,8 +1,10 @@
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use chrono::Local;
+use dialoguer::Confirm;
 use greenup_driver::discover_candidate_ports;
 
 use crate::auth::{compact_version, compute_update_auth, normalize_version};
@@ -12,6 +14,7 @@ use crate::i18n::Lang;
 use crate::intel_hex::{encode_intel_hex, read_intel_hex_file};
 use crate::patch::{PatchManifest, sha256_hex};
 use crate::serial_client::{BoardInfo, SerialSession, list_serial_ports};
+use crate::whitelist::{OFFICIAL_FIRMWARE_WHITELIST, find_whitelisted_official};
 use crate::wizard;
 
 pub const DEFAULT_BACKUPS_DIR: &str = "backups";
@@ -192,6 +195,39 @@ pub fn run_flash(
         );
     }
 
+    if input_hex.is_none()
+        && !already_patched
+        && PatchManifest::find_by_source_version(manifests, &current_ver_compact).is_none()
+    {
+        let sw_display = info
+            .software_version
+            .as_deref()
+            .map(normalize_version)
+            .unwrap_or_else(|| "<inconnu>".to_string());
+        println!(
+            "\n[!] Version firmware inattendue détectée ({sw_display}) : aucun patch embarqué ne s'applique à cette version."
+        );
+        if std::io::stdin().is_terminal() {
+            let dump_anyway = Confirm::new()
+                .with_prompt(
+                    "Le patch ne pourra pas être appliqué. Voulez-vous tout de même effectuer la sauvegarde (dump) de cette version ?",
+                )
+                .default(false)
+                .interact()?;
+            if !dump_anyway {
+                drop(session);
+                bail!(
+                    "Opération interrompue par l'utilisateur (version {sw_display} non patchable)."
+                );
+            }
+        } else {
+            drop(session);
+            bail!(
+                "Version {sw_display} non supportée pour le patch (utilisez `backup` pour sauvegarder uniquement)."
+            );
+        }
+    }
+
     let identity = info.to_auth_identity()?;
     let auth_code = compute_update_auth(&identity)?;
 
@@ -350,10 +386,24 @@ pub fn run_restore(
         backup_hex.display()
     );
     let raw = read_intel_hex_file(backup_hex)?;
+    let actual_sha = sha256_hex(&raw);
+    println!("    Taille : {} octets | SHA-256 : {actual_sha}", raw.len());
+
+    let Some(official) = find_whitelisted_official(&raw) else {
+        let allowed: Vec<String> = OFFICIAL_FIRMWARE_WHITELIST
+            .iter()
+            .map(|e| format!("{} ({} octets, SHA-256 {})", e.version, e.size, e.sha256))
+            .collect();
+        bail!(
+            "Fichier refusé par sécurité : ce binaire ne figure pas dans la liste blanche des firmwares officiels Legrand.\n\
+             Versions officielles autorisées :\n  - {}",
+            allowed.join("\n  - ")
+        );
+    };
+
     println!(
-        "    Taille : {} octets | SHA-256 : {}",
-        raw.len(),
-        sha256_hex(&raw)
+        "[+] Firmware officiel reconnu dans la liste blanche : {} ({} octets)",
+        official.version, official.size
     );
 
     let target_port = resolve_target_port(requested_port)?;

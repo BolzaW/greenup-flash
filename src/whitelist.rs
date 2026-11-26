@@ -1,0 +1,66 @@
+use crate::patch::sha256_hex;
+
+/// Entrée de la liste blanche des firmwares officiels Legrand autorisés pour `restore`.
+#[derive(Debug, Clone, Copy)]
+pub struct OfficialFirmwareEntry {
+    pub version: &'static str,
+    pub size: usize,
+    pub sha256: &'static str,
+}
+
+/// Liste blanche stricte des firmwares officiels Legrand (aucun firmware custom autorisé ici).
+pub const OFFICIAL_FIRMWARE_WHITELIST: &[OfficialFirmwareEntry] = &[
+    OfficialFirmwareEntry {
+        version: "V01.03.20",
+        size: 145_388,
+        sha256: "6b1078e89bd9b99098b5e5114c090b6e87f39345dd628947151e4409a4782c8a",
+    },
+    OfficialFirmwareEntry {
+        version: "V01.03.50",
+        size: 144_446,
+        sha256: "022fd9bee8dd8281af8b8badc48da73e51f72653c4bcc8840474f1a84ac5bc1e",
+    },
+    OfficialFirmwareEntry {
+        version: "V01.16.75",
+        size: 144_650,
+        sha256: "e89dc0655722106cc91389e8e7b3c0ff038e2ad423d74fbb7895ecfcf9a59214",
+    },
+    OfficialFirmwareEntry {
+        version: "V01.17.77",
+        size: 146_028,
+        sha256: "d46a6bd65804804a0783ae166b05f906705cf26e2cc84edbc96c6c760a5e04af",
+    },
+    OfficialFirmwareEntry {
+        version: "V01.18.04",
+        size: 146_414,
+        sha256: "27f5f5092912c4c205dd96fbb493a8c70f92ff87cf481c9cb48ba092b7eb86fd",
+    },
+    OfficialFirmwareEntry {
+        version: "V01.19.02",
+        size: 147_602,
+        sha256: "830209a58f51c6e92db305cf4c8b3eb00d0e155b3d95c208623a29b8e62d65bd",
+    },
+];
+
+/// Vérifie qu'un binaire décodé correspond exactement à un firmware officiel de la liste blanche.
+pub fn find_whitelisted_official(binary: &[u8]) -> Option<&'static OfficialFirmwareEntry> {
+    let actual_hash = sha256_hex(binary);
+    OFFICIAL_FIRMWARE_WHITELIST
+        .iter()
+        .find(|entry| entry.size == binary.len() && entry.sha256 == actual_hash)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whitelist_has_valid_64_hex_sha256_entries() {
+        assert_eq!(OFFICIAL_FIRMWARE_WHITELIST.len(), 6);
+        for entry in OFFICIAL_FIRMWARE_WHITELIST {
+            assert_eq!(entry.sha256.len(), 64);
+            assert!(entry.sha256.chars().all(|c| c.is_ascii_hexdigit()));
+            assert!(entry.size > 100_000);
+        }
+    }
+}

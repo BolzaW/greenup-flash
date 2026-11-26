@@ -1,8 +1,5 @@
 use anyhow::{Result, bail};
 
-/// Code d'authentification simplifié accepté par le firmware custom V00.11.90+.
-pub const CUSTOM_FIRMWARE_AUTH_CODE: &str = "12345";
-
 /// Identifiants matériels et logiciels interrogés sur la borne pour le calcul de `UpdateAuth:`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoardAuthIdentity {
@@ -102,15 +99,8 @@ pub fn compute_legrand_crc16(identity: &BoardAuthIdentity) -> Result<u16> {
     Ok(crc16_modbus(key.as_bytes()))
 }
 
-/// Calcule le code `UpdateAuth:` attendu par la borne pour basculer dans le bootloader STK500v2.
-///
-/// Pour le firmware custom `V00.11.90`, retourne directement le code simplifié `"12345"`.
-/// Pour les firmwares officiels Legrand, calcule le CRC-16 Modbus sur la permutation officielle.
+/// Calcule systématiquement le code `UpdateAuth:` via le CRC-16 Modbus Legrand.
 pub fn compute_update_auth(identity: &BoardAuthIdentity) -> Result<String> {
-    if compact_version(&identity.software_version) == "001190" {
-        return Ok(CUSTOM_FIRMWARE_AUTH_CODE.to_string());
-    }
-
     let crc = compute_legrand_crc16(identity)?;
     Ok(crc.to_string())
 }
@@ -131,7 +121,6 @@ mod tests {
 
     #[test]
     fn legrand_auth_key_and_crc16_match_python_reference() {
-        // Paramètres par défaut de flash_firmware.py
         let id = BoardAuthIdentity {
             software_version: "V01.18.10".into(),
             hardware_version: "V02.01.01".into(),
@@ -147,18 +136,6 @@ mod tests {
         let crc = compute_legrand_crc16(&id).expect("valid crc");
         assert_eq!(crc, crc16_modbus(b"1031530200216002112185081410"));
         assert_eq!(compute_update_auth(&id).unwrap(), crc.to_string());
-    }
-
-    #[test]
-    fn custom_firmware_uses_bypass_code() {
-        let id = BoardAuthIdentity {
-            software_version: "V00.11.90".into(),
-            hardware_version: "V02.01.01".into(),
-            serial_number: "123456".into(),
-            reference: "058001".into(),
-            week_year_production: "12W23".into(),
-        };
-        assert_eq!(compute_update_auth(&id).unwrap(), CUSTOM_FIRMWARE_AUTH_CODE);
     }
 
     #[test]

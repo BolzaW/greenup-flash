@@ -57,6 +57,10 @@ pub struct Messages {
     pub banner_safety_1: String,
     pub banner_safety_2: String,
     pub banner_language: String,
+    pub banner_avrdude_ok: String,
+    pub banner_avrdude_too_old: String,
+    pub banner_avrdude_missing: String,
+    pub banner_avrdude_unknown: String,
 
     pub main_prompt: String,
     pub menu_flash: String,
