@@ -36,6 +36,11 @@ pub const OFFICIAL_FIRMWARE_WHITELIST: &[OfficialFirmwareEntry] = &[
         sha256: "27f5f5092912c4c205dd96fbb493a8c70f92ff87cf481c9cb48ba092b7eb86fd",
     },
     OfficialFirmwareEntry {
+        version: "V01.18.10",
+        size: 149_696,
+        sha256: "94a3aa47be855ef9c832c6fc4e43e124b1c7c8a39f0c641a00b0fa402673a04b",
+    },
+    OfficialFirmwareEntry {
         version: "V01.19.02",
         size: 147_602,
         sha256: "830209a58f51c6e92db305cf4c8b3eb00d0e155b3d95c208623a29b8e62d65bd",
@@ -56,7 +61,7 @@ mod tests {
 
     #[test]
     fn whitelist_has_valid_64_hex_sha256_entries() {
-        assert_eq!(OFFICIAL_FIRMWARE_WHITELIST.len(), 6);
+        assert_eq!(OFFICIAL_FIRMWARE_WHITELIST.len(), 7);
         for entry in OFFICIAL_FIRMWARE_WHITELIST {
             assert_eq!(entry.sha256.len(), 64);
             assert!(entry.sha256.chars().all(|c| c.is_ascii_hexdigit()));
