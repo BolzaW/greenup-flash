@@ -301,7 +301,8 @@ impl SerialSession {
         })
     }
 
-    /// Envoie `UpdateAuth:<code>` et attend la confirmation `UpdateCodeOK` de la carte.
+    /// Envoie `UpdateAuth:<code>`, attend `UpdateCodeOK`, puis envoie `0x1B` (ESC)
+    /// pour déclencher immédiatement le basculement watchdog vers le bootloader STK500v2.
     pub fn arm_bootloader(&mut self, auth_code: &str) -> Result<()> {
         let cmd = format!("UpdateAuth:{auth_code}");
         self.send_raw(&cmd)?;
@@ -319,7 +320,11 @@ impl SerialSession {
         })?;
 
         match result {
-            Some(Ok(())) => Ok(()),
+            Some(Ok(())) => {
+                // Envoi du caractère ESC (0x1B) pour lancer la transition vers le bootloader (~8s)
+                let _ = self.port.write_all(&[0x1B]).and_then(|_| self.port.flush());
+                Ok(())
+            }
             Some(Err(e)) => Err(e),
             None => bail!(
                 "Aucune confirmation UpdateCodeOK reçue après l'envoi de '{cmd}' (timeout 2 s)"

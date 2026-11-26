@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use chrono::Local;
 use dialoguer::Confirm;
 use greenup_driver::discover_candidate_ports;
+use indicatif::{ProgressBar, ProgressStyle};
 
 use crate::auth::{compact_version, compute_update_auth, normalize_version};
 use crate::avrdude::AvrdudeRunner;
@@ -258,7 +259,7 @@ pub fn run_flash(
     println!("[*] Étape 2/5 — Armement du bootloader pour sauvegarde préalable...");
     session.arm_bootloader(&auth_code)?;
     drop(session);
-    std::thread::sleep(Duration::from_millis(150));
+    wait_for_bootloader_boot(Duration::from_secs(9));
 
     let backup_path = build_timestamped_backup_path(if current_ver_compact.is_empty() {
         "unknown"
@@ -340,7 +341,7 @@ fn finish_patch_and_write(
             session.arm_bootloader(auth_code)?;
             drop(session);
         }
-        std::thread::sleep(Duration::from_millis(150));
+        wait_for_bootloader_boot(Duration::from_secs(9));
 
         println!("[*] Écriture et vérification Flash via avrdude...");
         avrdude.write_flash(target_port, &temp_hex_path)?;
@@ -444,9 +445,26 @@ fn probe_and_arm_bootloader(target_port: &str) -> Result<BoardInfo> {
     session.arm_bootloader(&auth_code)?;
     println!("[+] Bootloader armé (UpdateCodeOK). Libération du port série...");
     drop(session);
-    std::thread::sleep(Duration::from_millis(150));
+    wait_for_bootloader_boot(Duration::from_secs(9));
 
     Ok(info)
+}
+
+fn wait_for_bootloader_boot(total: Duration) {
+    let steps = (total.as_millis() / 100) as u64;
+    let pb = ProgressBar::new(steps);
+    pb.set_style(
+        ProgressStyle::with_template(
+            "  Chargement du bootloader [{bar:30.cyan/blue}] {elapsed_precise}",
+        )
+        .unwrap_or_else(|_| ProgressStyle::default_bar())
+        .progress_chars("##-"),
+    );
+    for _ in 0..steps {
+        std::thread::sleep(Duration::from_millis(100));
+        pb.inc(1);
+    }
+    pb.finish_and_clear();
 }
 
 fn wait_for_board_ready(port: &str, timeout: Duration) -> Result<SerialSession> {

@@ -337,17 +337,18 @@ pub fn run_command_streaming(
 
     let err_handle = std::thread::spawn(move || {
         let mut captured = Vec::new();
+        let mut pending: Vec<u8> = Vec::new();
         if let Some(ref mut reader) = child_stderr {
             let mut buf = [0u8; 256];
             while let Ok(n) = reader.read(&mut buf) {
                 if n == 0 {
                     break;
                 }
-                let _ = io::stderr().write_all(&buf[..n]);
-                let _ = io::stderr().flush();
                 captured.extend_from_slice(&buf[..n]);
+                stream_filtered_stderr(&buf[..n], &mut pending, &mut io::stderr());
             }
         }
+        flush_filtered_stderr(&mut pending, &mut io::stderr());
         String::from_utf8_lossy(&captured).into_owned()
     });
 
@@ -356,6 +357,55 @@ pub fn run_command_streaming(
     let stderr = err_handle.join().unwrap_or_default();
 
     Ok((status, stdout, stderr))
+}
+
+const FILTERED_PREFIX: &[u8] = b"avrdude error:";
+
+fn is_harmless_legrand_avrdude_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed == "avrdude error: unknown status 0x01"
+        || trimmed == "avrdude error: unable to leave programming mode"
+}
+
+fn stream_filtered_stderr<W: Write>(chunk: &[u8], pending: &mut Vec<u8>, writer: &mut W) {
+    pending.extend_from_slice(chunk);
+
+    loop {
+        if let Some(nl_pos) = pending.iter().position(|&b| b == b'\n') {
+            let line_bytes: Vec<u8> = pending.drain(..=nl_pos).collect();
+            let line_str = String::from_utf8_lossy(&line_bytes);
+            if !is_harmless_legrand_avrdude_line(&line_str) {
+                let _ = writer.write_all(&line_bytes);
+                let _ = writer.flush();
+            }
+            continue;
+        }
+
+        // Pas encore de '\n' : on ne retient les octets que s'ils peuvent former "avrdude error:..."
+        let could_be_filtered = if pending.len() < FILTERED_PREFIX.len() {
+            FILTERED_PREFIX.starts_with(pending)
+        } else {
+            pending.starts_with(FILTERED_PREFIX)
+        };
+
+        if !could_be_filtered && !pending.is_empty() {
+            let _ = writer.write_all(pending);
+            let _ = writer.flush();
+            pending.clear();
+        }
+        break;
+    }
+}
+
+fn flush_filtered_stderr<W: Write>(pending: &mut Vec<u8>, writer: &mut W) {
+    if !pending.is_empty() {
+        let line_str = String::from_utf8_lossy(pending);
+        if !is_harmless_legrand_avrdude_line(&line_str) {
+            let _ = writer.write_all(pending);
+            let _ = writer.flush();
+        }
+        pending.clear();
+    }
 }
 
 fn find_adjacent_conf(binary: &Path) -> Option<PathBuf> {
@@ -432,5 +482,29 @@ mod tests {
         assert!((6, 1) < MIN_AVRDUDE_VERSION);
         assert!((6, 3) >= MIN_AVRDUDE_VERSION);
         assert!((7, 1) >= MIN_AVRDUDE_VERSION);
+    }
+
+    #[test]
+    fn filters_harmless_legrand_leave_progmode_lines_only() {
+        let input = concat!(
+            "Reading | ### | 100%\n",
+            "avrdude error: unknown status 0x01\n",
+            "avrdude error: unable to leave programming mode\n",
+            "avrdude error: timeout\n",
+            "avrdude done.  Thank you.\n"
+        );
+        let mut out = Vec::new();
+        let mut pending = Vec::new();
+        for chunk in input.as_bytes().chunks(7) {
+            stream_filtered_stderr(chunk, &mut pending, &mut out);
+        }
+        flush_filtered_stderr(&mut pending, &mut out);
+
+        let rendered = String::from_utf8(out).unwrap();
+        assert!(rendered.contains("Reading | ### | 100%"));
+        assert!(rendered.contains("avrdude error: timeout"));
+        assert!(rendered.contains("avrdude done.  Thank you."));
+        assert!(!rendered.contains("unknown status 0x01"));
+        assert!(!rendered.contains("unable to leave programming mode"));
     }
 }

@@ -42,12 +42,12 @@ pub const OFFICIAL_FIRMWARE_WHITELIST: &[OfficialFirmwareEntry] = &[
     },
 ];
 
-/// Vérifie qu'un binaire décodé correspond exactement à un firmware officiel de la liste blanche.
+/// Vérifie qu'un binaire décodé correspond exactement à un firmware officiel de la liste blanche
+/// (compatible à la fois avec un `.hex` officiel exact et avec un dump complet 256 Ko d'`avrdude`).
 pub fn find_whitelisted_official(binary: &[u8]) -> Option<&'static OfficialFirmwareEntry> {
-    let actual_hash = sha256_hex(binary);
-    OFFICIAL_FIRMWARE_WHITELIST
-        .iter()
-        .find(|entry| entry.size == binary.len() && entry.sha256 == actual_hash)
+    OFFICIAL_FIRMWARE_WHITELIST.iter().find(|entry| {
+        binary.len() >= entry.size && sha256_hex(&binary[..entry.size]) == entry.sha256
+    })
 }
 
 #[cfg(test)]
