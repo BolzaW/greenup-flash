@@ -93,13 +93,14 @@ pub fn build_auth_key(identity: &BoardAuthIdentity) -> Result<String> {
     Ok(key.to_string())
 }
 
-/// Calcule le code numérique `UpdateAuth:` Legrand (CRC-16 Modbus sur la clé permutée).
+/// Calcule le jeton de session bootloader `UpdateAuth:` (CRC-16 Modbus sur les identifiants matériels).
 pub fn compute_legrand_crc16(identity: &BoardAuthIdentity) -> Result<u16> {
     let key = build_auth_key(identity)?;
     Ok(crc16_modbus(key.as_bytes()))
 }
 
-/// Calcule systématiquement le code `UpdateAuth:` via le CRC-16 Modbus Legrand.
+/// Calcule le jeton de session `UpdateAuth:` requis par le protocole série pour basculer
+/// en mode bootloader STK500v2 à des fins de sauvegarde, de restauration ou d'interopérabilité.
 pub fn compute_update_auth(identity: &BoardAuthIdentity) -> Result<String> {
     let crc = compute_legrand_crc16(identity)?;
     Ok(crc.to_string())

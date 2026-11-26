@@ -58,7 +58,7 @@ greenup-flash/
 │   ├── cli.rs                # Définition des arguments et sous-commandes (clap)
 │   ├── patch.rs              # Chargement, application et vérification SHA-256 des manifestes
 │   ├── avrdude.rs            # Détection et invocation d'avrdude (STK500v2 / wiring)
-│   ├── auth.rs               # Calcul du code UpdateAuth: Legrand / custom
+│   ├── auth.rs               # Calcul du jeton de session bootloader (CRC-16 d'identification)
 │   └── commands/             # Implémentation des sous-commandes (info, backup, flash, restore, patch-only)
 ├── Cargo.toml
 └── PLAN_GREENUP_FLASHER_V1.md
@@ -75,6 +75,20 @@ greenup-flash/
 
 ---
 
-## ⚠️ Avertissement Sécurité & Cadre Légal
+## ⚠️ Avertissements Sécurité, Garantie & Cadre Légal
 
-> **Attention :** Une borne de recharge manipule des tensions et courants dangereux (**230 V / 400 V — jusqu'à 32 A**). Débranchez systématiquement tout véhicule avant toute opération de lecture ou de mise à jour firmware. Ce projet est fourni à des fins éducatives, de recherche et d'interopérabilité (directive européenne 2009/24/CE), sous l'entière responsabilité de l'utilisateur.
+### 1. Indépendance & Marques déposées
+Ce projet est un outil open-source indépendant, **non affilié à, non soutenu par, et non approuvé par le groupe Legrand**. Les noms **Legrand®** et **Green'up™** sont des marques déposées de leurs propriétaires respectifs, citées exclusivement à titre de référence matérielle et de compatibilité. Ce dépôt ne contient ni ne redistribue aucun binaire ou code source propriétaire.
+
+### 2. Sécurité électrique & Risques matériels
+- Une borne de recharge véhicule électrique est un **équipement de puissance manipulant des tensions et courants dangereux (230 V / 400 V — jusqu'à 32 A)**, présentant des risques graves d'**électrocution, d'arc électrique, de surchauffe et d'incendie** en cas de dysfonctionnement, d'installation non conforme ou de modification logicielle inappropriée.
+- Débranchez impérativement tout véhicule avant toute lecture ou écriture en mémoire Flash (`State:A` requis).
+- N'utilisez jamais un firmware modifié sans vérifier la conformité de votre installation électrique (protections différentielles, disjoncteur, section de câble, serrage des borniers).
+
+### 3. Perte de garantie & Clause de non-responsabilité (« TEL QUEL » / « AS IS »)
+- La modification du firmware d'origine **entraîne la perte immédiate de la garantie constructeur** ainsi que de toute certification ou homologation associée à l'équipement d'origine.
+- **LOGICIEL LIVRÉ « TEL QUEL » (« AS IS ») :** Conformément à la [licence MIT](LICENSE), ce logiciel et les correctifs associés sont fournis **sans aucune garantie d'aucune sorte**, expresse ou implicite (y compris, sans s'y limiter, les garanties de qualité marchande, d'adéquation à un usage particulier, d'absence de défaut ou de sécurité).
+- **En aucun cas** les auteurs ou contributeurs ne pourront être tenus responsables de tout dommage direct, indirect, matériel, corporel, perte financière, sinistre électrique ou incendie résultant de l'utilisation, de l'incapacité d'utilisation ou de la modification d'un équipement à l'aide de cet outil. **Vous assumez l'entière et exclusive responsabilité** de toute opération effectuée sur votre matériel.
+
+### 4. Cadre légal (Interopérabilité & Correction d'erreurs)
+Ce projet est développé et partagé à des fins d'étude, d'interopérabilité et de correction d'erreurs sur des équipements légitimement acquis par leurs propriétaires, dans le cadre de la **directive européenne 2009/24/CE** (et des articles L.122-6-1 et suivants du Code de la propriété intellectuelle).
