@@ -1,0 +1,19 @@
+#![forbid(unsafe_code)]
+
+pub mod auth;
+pub mod avrdude;
+pub mod cli;
+pub mod commands;
+pub mod intel_hex;
+pub mod patch;
+
+use anyhow::Result;
+use clap::Parser;
+
+use crate::cli::Cli;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    commands::run(cli).await
+}
