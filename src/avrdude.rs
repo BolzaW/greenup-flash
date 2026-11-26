@@ -1,8 +1,10 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use indicatif::{ProgressBar, ProgressStyle};
 
 pub const ATMEGA2560_PART: &str = "m2560";
 pub const STK500V2_PROGRAMMER: &str = "wiring";
@@ -198,15 +200,20 @@ impl AvrdudeRunner {
         }
 
         let args = self.build_flash_args(port, 'r', output_hex);
+        let spinner = start_avrdude_spinner(
+            "Lecture Flash en cours (avrdude) — Ne pas fermer le logiciel ni débrancher le câble USB...",
+        );
         let output = Command::new(&self.binary)
             .args(&args)
             .output()
             .with_context(|| {
+                spinner.finish_and_clear();
                 format!(
                     "Échec du lancement d'avrdude en lecture ('{}')",
                     self.binary.display()
                 )
             })?;
+        spinner.finish_and_clear();
 
         let stderr = String::from_utf8_lossy(&output.stderr);
         if !stderr.trim().is_empty() {
@@ -246,15 +253,23 @@ impl AvrdudeRunner {
         }
 
         let args = self.build_flash_args(port, 'w', input_hex);
+        println!(
+            "\x1b[33m[!] ATTENTION : Écriture et vérification Flash en cours — NE PAS COUPER L'ALIMENTATION, NE PAS FERMER LE LOGICIEL NI DÉBRANCHER L'USB !\x1b[0m"
+        );
+        let spinner = start_avrdude_spinner(
+            "Écriture & vérification Flash en cours (avrdude) — Patientez...",
+        );
         let output = Command::new(&self.binary)
             .args(&args)
             .output()
             .with_context(|| {
+                spinner.finish_and_clear();
                 format!(
                     "Échec du lancement d'avrdude en écriture ('{}')",
                     self.binary.display()
                 )
             })?;
+        spinner.finish_and_clear();
 
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -317,6 +332,18 @@ pub fn resolve_avrdude_binary(explicit_path: Option<&Path>) -> Result<PathBuf> {
     }
 
     Ok(PathBuf::from(bin_name))
+}
+
+fn start_avrdude_spinner(message: &str) -> ProgressBar {
+    let pb = ProgressBar::new_spinner();
+    pb.set_style(
+        ProgressStyle::with_template("{spinner:.cyan} [{elapsed_precise}] {msg}")
+            .unwrap_or_else(|_| ProgressStyle::default_spinner())
+            .tick_strings(&["-", "\\", "|", "/"]),
+    );
+    pb.set_message(message.to_string());
+    pb.enable_steady_tick(Duration::from_millis(120));
+    pb
 }
 
 fn find_adjacent_conf(binary: &Path) -> Option<PathBuf> {
