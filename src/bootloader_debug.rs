@@ -1,5 +1,5 @@
+use std::ffi::OsString;
 use std::io::{Read, Write};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -10,7 +10,7 @@ use greenup_driver::ATMEGA_BAUD_RATE;
 use greenup_protocol::{Command as ProtoCommand, ProtocolEvent};
 use serialport::{DataBits, FlowControl, Parity, SerialPort, StopBits};
 
-use crate::avrdude::{ATMEGA2560_PART, AvrdudeRunner, BOOTLOADER_BAUD};
+use crate::avrdude::{ATMEGA2560_PART, AvrdudeRunner, BOOTLOADER_BAUD, run_command_streaming};
 use crate::serial_client::{SerialSession, ensure_port_not_in_use};
 
 const STK_MESSAGE_START: u8 = 0x1B;
@@ -225,12 +225,13 @@ fn pulse_dtr_rts(port_name: &str, toggle_dtr: bool, toggle_rts: bool) -> Result<
 
 fn test_avrdude_signature(port_name: &str, programmer: &str) -> Result<()> {
     let runner = AvrdudeRunner::locate_and_verify(None)?;
-    println!("\n[*] Test avrdude -c {programmer} (lecture signature seule, aucune écriture)...");
-    let mut cmd = Command::new(&runner.binary);
+    println!("\n[*] Test avrdude -c {programmer} (lecture signature seule, logs en direct)...");
+    let mut args: Vec<OsString> = Vec::new();
     if let Some(conf) = &runner.config_path {
-        cmd.arg("-C").arg(conf);
+        args.push(OsString::from("-C"));
+        args.push(conf.as_os_str().to_os_string());
     }
-    cmd.args([
+    for a in [
         "-p",
         ATMEGA2560_PART,
         "-c",
@@ -242,18 +243,13 @@ fn test_avrdude_signature(port_name: &str, programmer: &str) -> Result<()> {
         "-D",
         "-U",
         "signature:r:-:h",
-    ]);
+    ] {
+        args.push(OsString::from(a));
+    }
 
-    let output = cmd.output().context("Échec exécution avrdude")?;
-    println!("  Exit code : {:?}", output.status.code());
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if !stdout.trim().is_empty() {
-        println!("  STDOUT:\n{stdout}");
-    }
-    if !stderr.trim().is_empty() {
-        eprintln!("  STDERR:\n{stderr}");
-    }
+    let (status, _, _) =
+        run_command_streaming(&runner.binary, &args).context("Échec exécution avrdude")?;
+    println!("\n  Exit code : {:?}", status.code());
     Ok(())
 }
 

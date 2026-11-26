@@ -1,10 +1,9 @@
 use std::ffi::OsString;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
+use std::process::{Command, ExitStatus, Stdio};
 
 use anyhow::{Context, Result, bail};
-use indicatif::{ProgressBar, ProgressStyle};
 
 pub const ATMEGA2560_PART: &str = "m2560";
 pub const STK500V2_PROGRAMMER: &str = "wiring";
@@ -200,30 +199,21 @@ impl AvrdudeRunner {
         }
 
         let args = self.build_flash_args(port, 'r', output_hex);
-        let spinner = start_avrdude_spinner(
-            "Lecture Flash en cours (avrdude) — Ne pas fermer le logiciel ni débrancher le câble USB...",
+        println!(
+            "\x1b[33m[!] Lecture Flash en cours (avrdude) — Ne pas fermer le logiciel ni débrancher le câble USB...\x1b[0m"
         );
-        let output = Command::new(&self.binary)
-            .args(&args)
-            .output()
-            .with_context(|| {
-                spinner.finish_and_clear();
+        let (status, _stdout, _stderr) =
+            run_command_streaming(&self.binary, &args).with_context(|| {
                 format!(
                     "Échec du lancement d'avrdude en lecture ('{}')",
                     self.binary.display()
                 )
             })?;
-        spinner.finish_and_clear();
 
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if !stderr.trim().is_empty() {
-            eprintln!("{stderr}");
-        }
-
-        if !output.status.success() {
+        if !status.success() {
             bail!(
                 "avrdude a échoué lors de la lecture Flash (code {:?}).",
-                output.status.code()
+                status.code()
             );
         }
 
@@ -256,35 +246,16 @@ impl AvrdudeRunner {
         println!(
             "\x1b[33m[!] ATTENTION : Écriture et vérification Flash en cours — NE PAS COUPER L'ALIMENTATION, NE PAS FERMER LE LOGICIEL NI DÉBRANCHER L'USB !\x1b[0m"
         );
-        let spinner = start_avrdude_spinner(
-            "Écriture & vérification Flash en cours (avrdude) — Patientez...",
-        );
-        let output = Command::new(&self.binary)
-            .args(&args)
-            .output()
-            .with_context(|| {
-                spinner.finish_and_clear();
+        let (status, stdout, stderr) =
+            run_command_streaming(&self.binary, &args).with_context(|| {
                 format!(
                     "Échec du lancement d'avrdude en écriture ('{}')",
                     self.binary.display()
                 )
             })?;
-        spinner.finish_and_clear();
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if !stdout.trim().is_empty() {
-            println!("{stdout}");
-        }
-        if !stderr.trim().is_empty() {
-            eprintln!("{stderr}");
-        }
-
-        if !output.status.success() {
-            bail!(
-                "avrdude a échoué lors du flash (code {:?}).",
-                output.status.code()
-            );
+        if !status.success() {
+            bail!("avrdude a échoué lors du flash (code {:?}).", status.code());
         }
 
         if !output_confirms_verification(&stdout, &stderr) {
@@ -334,16 +305,57 @@ pub fn resolve_avrdude_binary(explicit_path: Option<&Path>) -> Result<PathBuf> {
     Ok(PathBuf::from(bin_name))
 }
 
-fn start_avrdude_spinner(message: &str) -> ProgressBar {
-    let pb = ProgressBar::new_spinner();
-    pb.set_style(
-        ProgressStyle::with_template("{spinner:.cyan} [{elapsed_precise}] {msg}")
-            .unwrap_or_else(|_| ProgressStyle::default_spinner())
-            .tick_strings(&["-", "\\", "|", "/"]),
-    );
-    pb.set_message(message.to_string());
-    pb.enable_steady_tick(Duration::from_millis(120));
-    pb
+/// Exécute un processus en affichant stdout et stderr en temps réel tout en les capturant.
+pub fn run_command_streaming(
+    binary: &Path,
+    args: &[OsString],
+) -> Result<(ExitStatus, String, String)> {
+    let mut child = Command::new(binary)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    let mut child_stdout = child.stdout.take();
+    let mut child_stderr = child.stderr.take();
+
+    let out_handle = std::thread::spawn(move || {
+        let mut captured = Vec::new();
+        if let Some(ref mut reader) = child_stdout {
+            let mut buf = [0u8; 256];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let _ = io::stdout().write_all(&buf[..n]);
+                let _ = io::stdout().flush();
+                captured.extend_from_slice(&buf[..n]);
+            }
+        }
+        String::from_utf8_lossy(&captured).into_owned()
+    });
+
+    let err_handle = std::thread::spawn(move || {
+        let mut captured = Vec::new();
+        if let Some(ref mut reader) = child_stderr {
+            let mut buf = [0u8; 256];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let _ = io::stderr().write_all(&buf[..n]);
+                let _ = io::stderr().flush();
+                captured.extend_from_slice(&buf[..n]);
+            }
+        }
+        String::from_utf8_lossy(&captured).into_owned()
+    });
+
+    let status = child.wait()?;
+    let stdout = out_handle.join().unwrap_or_default();
+    let stderr = err_handle.join().unwrap_or_default();
+
+    Ok((status, stdout, stderr))
 }
 
 fn find_adjacent_conf(binary: &Path) -> Option<PathBuf> {
