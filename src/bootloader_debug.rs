@@ -1,8 +1,10 @@
 use std::ffi::OsString;
 use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+use chrono::Local;
 use dialoguer::console::style;
 use dialoguer::theme::ColorfulTheme;
 use dialoguer::{Input, Select};
@@ -10,7 +12,14 @@ use greenup_driver::ATMEGA_BAUD_RATE;
 use greenup_protocol::{Command as ProtoCommand, ProtocolEvent};
 use serialport::{DataBits, FlowControl, Parity, SerialPort, StopBits};
 
+use crate::auth::compute_update_auth;
 use crate::avrdude::{ATMEGA2560_PART, AvrdudeRunner, BOOTLOADER_BAUD, run_command_streaming};
+use crate::commands::DEFAULT_BACKUPS_DIR;
+use crate::intel_hex::{
+    ATMEGA2560_BOOTLOADER_OFFSET, encode_intel_hex_at, extract_bootloader_region,
+    read_intel_hex_file,
+};
+use crate::patch::sha256_hex;
 use crate::serial_client::{SerialSession, ensure_port_not_in_use};
 
 const STK_MESSAGE_START: u8 = 0x1B;
@@ -256,6 +265,65 @@ fn test_avrdude_signature(port_name: &str, programmer: &str) -> Result<()> {
     Ok(())
 }
 
+fn extract_bootloader_from_board(port_name: &str) -> Result<()> {
+    let avrdude = AvrdudeRunner::locate_and_verify(None)?;
+
+    println!("[*] Connexion à la borne sur {port_name} pour armer le bootloader...");
+    let mut session = SerialSession::open(port_name)?;
+    let info = session.probe_board_info()?;
+    if !info.is_idle_state_a() {
+        let state = info.state.as_deref().unwrap_or("<inconnu>");
+        bail!(
+            "Extraction refusée : la borne n'est pas au repos (State:{state} au lieu de State:A)."
+        );
+    }
+    let auth_code = compute_update_auth(&info.to_auth_identity()?)?;
+    session.arm_bootloader(&auth_code)?;
+    drop(session);
+
+    println!("[*] Attente du chargement du bootloader (9 s)...");
+    std::thread::sleep(Duration::from_secs(9));
+
+    let ts = Local::now().format("%Y%m%d_%H%M%S");
+    let temp_full = std::env::temp_dir().join(format!("greenup_full_dump_{ts}.hex"));
+    let read_res = avrdude.read_flash(port_name, &temp_full);
+    if let Err(e) = read_res {
+        let _ = std::fs::remove_file(&temp_full);
+        return Err(e);
+    }
+
+    let full_flash = read_intel_hex_file(&temp_full)?;
+    let _ = std::fs::remove_file(&temp_full);
+
+    let Some(boot_bytes) = extract_bootloader_region(&full_flash) else {
+        bail!(
+            "Aucune donnée bootloader trouvée à partir de 0x{ATMEGA2560_BOOTLOADER_OFFSET:05X} \
+             (taille dump : {} octets).",
+            full_flash.len()
+        );
+    };
+
+    let out_dir = PathBuf::from(DEFAULT_BACKUPS_DIR);
+    std::fs::create_dir_all(&out_dir)?;
+    let hex_path = out_dir.join(format!("bootloader_{ts}.hex"));
+    let bin_path = out_dir.join(format!("bootloader_{ts}.bin"));
+
+    let boot_hex = encode_intel_hex_at(ATMEGA2560_BOOTLOADER_OFFSET, boot_bytes)?;
+    std::fs::write(&hex_path, boot_hex)?;
+    std::fs::write(&bin_path, boot_bytes)?;
+
+    println!("[+] Bootloader extrait avec succès !");
+    println!(
+        "    - Plage   : 0x{ATMEGA2560_BOOTLOADER_OFFSET:05X}..0x{:05X} ({} octets)",
+        ATMEGA2560_BOOTLOADER_OFFSET + boot_bytes.len(),
+        boot_bytes.len()
+    );
+    println!("    - SHA-256 : {}", sha256_hex(boot_bytes));
+    println!("    - HEX     : {}", hex_path.display());
+    println!("    - BIN     : {}", bin_path.display());
+    Ok(())
+}
+
 /// Menu interactif de diagnostic bootloader STK500v2.
 pub fn run_debug_menu(port_name: &str) -> Result<()> {
     let theme = ColorfulTheme {
@@ -291,6 +359,7 @@ pub fn run_debug_menu(port_name: &str) -> Result<()> {
             "10. Test avrdude -c stk500v2 (lecture signature, SANS DTR/RTS)",
             "11. Test avrdude -c wiring (lecture signature, AVEC DTR/RTS)",
             "12. Test ping applicatif seul (ping -> pong)",
+            "13. Extraire le bootloader (0x3E000..0x3FFFF) en .hex et .bin",
             "← Retour",
         ];
 
@@ -392,6 +461,7 @@ pub fn run_debug_menu(port_name: &str) -> Result<()> {
                 );
                 Ok(())
             }
+            12 => extract_bootloader_from_board(port_name),
             _ => return Ok(()),
         };
 

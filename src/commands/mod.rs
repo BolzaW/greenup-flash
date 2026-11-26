@@ -13,7 +13,7 @@ use crate::avrdude::AvrdudeRunner;
 use crate::bootloader_debug;
 use crate::cli::{Cli, Commands};
 use crate::i18n::Lang;
-use crate::intel_hex::{encode_intel_hex, read_intel_hex_file};
+use crate::intel_hex::{encode_intel_hex, read_intel_hex_file, strip_bootloader_and_trim_ff};
 use crate::patch::{PatchManifest, sha256_hex};
 use crate::serial_client::{BoardInfo, SerialSession, list_serial_ports};
 use crate::whitelist::{OFFICIAL_FIRMWARE_WHITELIST, find_whitelisted_official};
@@ -158,11 +158,24 @@ pub fn run_backup(
     );
     avrdude.read_flash(&target_port, &backup_path)?;
 
-    let dumped = read_intel_hex_file(&backup_path)?;
-    let digest = sha256_hex(&dumped);
-    println!("[+] Sauvegarde terminée !");
+    let dumped_raw = read_intel_hex_file(&backup_path)?;
+    let trimmed = strip_bootloader_and_trim_ff(&dumped_raw).to_vec();
+    let clean_hex = encode_intel_hex(&trimmed)?;
+    std::fs::write(&backup_path, clean_hex).with_context(|| {
+        format!(
+            "Impossible de réécrire la sauvegarde nettoyée : {}",
+            backup_path.display()
+        )
+    })?;
+
+    let digest = sha256_hex(&trimmed);
+    println!("[+] Sauvegarde terminée et nettoyée (zone applicative utile uniquement) !");
     println!("    - Fichier : {}", backup_path.display());
-    println!("    - Taille  : {} octets", dumped.len());
+    println!(
+        "    - Taille  : {} octets (dump brut : {} octets)",
+        trimmed.len(),
+        dumped_raw.len()
+    );
     println!("    - SHA-256 : {digest}");
 
     Ok(backup_path)
@@ -271,9 +284,17 @@ pub fn run_flash(
         backup_path.display()
     );
     avrdude.read_flash(&target_port, &backup_path)?;
-    let bytes = read_intel_hex_file(&backup_path)?;
+    let raw_bytes = read_intel_hex_file(&backup_path)?;
+    let bytes = strip_bootloader_and_trim_ff(&raw_bytes).to_vec();
+    let clean_hex = encode_intel_hex(&bytes)?;
+    std::fs::write(&backup_path, clean_hex).with_context(|| {
+        format!(
+            "Impossible de réécrire la sauvegarde nettoyée : {}",
+            backup_path.display()
+        )
+    })?;
     println!(
-        "[+] Sauvegarde conservée : {} ({} octets)",
+        "[+] Sauvegarde conservée : {} ({} octets utiles)",
         backup_path.display(),
         bytes.len()
     );
