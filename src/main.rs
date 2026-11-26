@@ -6,6 +6,7 @@ pub mod cli;
 pub mod commands;
 pub mod intel_hex;
 pub mod patch;
+pub mod serial_client;
 
 use anyhow::Result;
 use clap::Parser;

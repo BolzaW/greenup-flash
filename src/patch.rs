@@ -66,6 +66,23 @@ impl PatchManifest {
             .collect()
     }
 
+    /// Recherche un manifeste embarqué correspondant au buffer source via son SHA-256 exact.
+    pub fn find_matching_source<'a>(
+        manifests: &'a [Self],
+        source_bytes: &[u8],
+    ) -> Option<&'a Self> {
+        manifests.iter().find(|m| {
+            source_bytes.len() >= m.source_size
+                && sha256_hex(&source_bytes[..m.source_size]) == m.source_sha256
+        })
+    }
+
+    /// Recherche un manifeste embarqué compatible avec une version firmware (ex: `"V01.19.02"` ou `"011902"`).
+    pub fn find_by_source_version<'a>(manifests: &'a [Self], fw_version: &str) -> Option<&'a Self> {
+        let compact: String = fw_version.chars().filter(|c| c.is_ascii_digit()).collect();
+        manifests.iter().find(|m| m.source_version == compact)
+    }
+
     /// Vérifie l'intégrité structurelle interne du manifeste.
     pub fn validate_structure(&self) -> Result<(), PatchError> {
         for seg in &self.segments {
