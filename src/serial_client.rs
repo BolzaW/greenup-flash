@@ -210,9 +210,18 @@ impl SerialSession {
         Ok(None)
     }
 
+    /// Envoie `RaspberryPiModeOK` pour activer le dialogue série (`KitCom:1`) après un reboot.
+    pub fn send_supervisor_handshake(&mut self) -> Result<()> {
+        self.send_command(&Command::RaspberryPiModeOk)?;
+        std::thread::sleep(Duration::from_millis(200));
+        Ok(())
+    }
+
     /// Interroge l'ensemble des informations de diagnostic de la borne.
     pub fn probe_board_info(&mut self) -> Result<BoardInfo> {
         let timeout = Duration::from_millis(1200);
+
+        let _ = self.send_supervisor_handshake();
 
         let ping_ok = self
             .query_until(&Command::Ping, timeout, |_, ev| {

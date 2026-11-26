@@ -140,14 +140,17 @@ fn read_bytes_for(port: &mut Box<dyn SerialPort>, duration: Duration) -> Vec<u8>
 fn probe_mode(port_name: &str) -> Result<()> {
     println!("\n[*] Détection du mode actuel sur {port_name}...");
 
-    // 1. Test applicatif ping -> pong
+    // 1. Test applicatif RaspberryPiModeOK + ping -> pong
     let app_pong = match SerialSession::open(port_name) {
-        Ok(mut session) => session
-            .query_until(&ProtoCommand::Ping, Duration::from_millis(800), |_, ev| {
-                matches!(ev, ProtocolEvent::Pong).then_some(true)
-            })
-            .unwrap_or(None)
-            .unwrap_or(false),
+        Ok(mut session) => {
+            let _ = session.send_supervisor_handshake();
+            session
+                .query_until(&ProtoCommand::Ping, Duration::from_millis(800), |_, ev| {
+                    matches!(ev, ProtocolEvent::Pong).then_some(true)
+                })
+                .unwrap_or(None)
+                .unwrap_or(false)
+        }
         Err(e) => {
             eprintln!("  [!] Ouverture port échouée : {e}");
             return Ok(());
