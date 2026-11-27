@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use chrono::Local;
-use dialoguer::Select;
+use dialoguer::{Input, Select};
 use greenup_driver::discover_candidate_ports;
 use indicatif::{ProgressBar, ProgressStyle};
 
@@ -12,11 +12,15 @@ use crate::auth::{compact_version, compute_update_auth, normalize_version};
 use crate::avrdude::AvrdudeRunner;
 use crate::bootloader_debug;
 use crate::cli::{Cli, Commands};
+use crate::firmware_trust::{
+    FirmwareTrust, precheck_firmware_before_connect, resolve_trust_with_board,
+    write_backup_metadata,
+};
 use crate::i18n::Lang;
 use crate::intel_hex::{encode_intel_hex, read_intel_hex_file, strip_bootloader_and_trim_ff};
 use crate::patch::{PatchManifest, sha256_hex};
 use crate::serial_client::{BoardInfo, SerialSession, list_serial_ports};
-use crate::whitelist::{OFFICIAL_FIRMWARE_WHITELIST, find_whitelisted_official};
+use crate::whitelist::find_whitelisted_official;
 use crate::wizard;
 
 pub const DEFAULT_BACKUPS_DIR: &str = "backups";
@@ -53,7 +57,13 @@ pub async fn run(cli: Cli) -> Result<()> {
             firmware_hex,
             port,
             avrdude_path,
-        } => run_flash(&firmware_hex, port.as_deref(), avrdude_path.as_deref()),
+            allow_unverified,
+        } => run_flash(
+            &firmware_hex,
+            port.as_deref(),
+            avrdude_path.as_deref(),
+            allow_unverified,
+        ),
         Commands::Patch {
             input_hex,
             output_hex,
@@ -177,15 +187,26 @@ pub fn run_backup(
         )
     })?;
 
+    let meta_path = write_backup_metadata(&backup_path, &info, &trimmed)?;
     let digest = sha256_hex(&trimmed);
     println!("[+] Sauvegarde terminée et nettoyée (zone applicative utile uniquement) !");
     println!("    - Fichier : {}", backup_path.display());
+    println!("    - Reçu    : {}", meta_path.display());
     println!(
         "    - Taille  : {} octets (dump brut : {} octets)",
         trimmed.len(),
         dumped_raw.len()
     );
     println!("    - SHA-256 : {digest}");
+
+    if find_whitelisted_official(&trimmed).is_none() {
+        println!(
+            "\n[i] Version V{version_tag} absente de la whitelist officielle.\n    \
+             Le reçu .meta.json généré vous permet de la re-flasher en toute sécurité sur CETTE borne (Niveau 2).\n    \
+             Vous pouvez ouvrir une issue GitHub avec la taille ({}) et le SHA-256 ci-dessus pour l'ajouter à la whitelist.",
+            trimmed.len()
+        );
+    }
 
     Ok(backup_path)
 }
@@ -309,10 +330,12 @@ pub fn run_install_custom(
             backup_path.display()
         )
     })?;
+    let meta_path = write_backup_metadata(&backup_path, &info, &bytes)?;
     println!(
-        "[+] Sauvegarde conservée : {} ({} octets utiles)",
+        "[+] Sauvegarde conservée : {} ({} octets utiles, reçu {})",
         backup_path.display(),
-        bytes.len()
+        bytes.len(),
+        meta_path.display()
     );
 
     // Réouverture différée après redémarrage pour la phase d'écriture
@@ -421,6 +444,7 @@ pub fn run_flash(
     firmware_hex: &Path,
     requested_port: Option<&str>,
     avrdude_path: Option<&Path>,
+    allow_unverified: bool,
 ) -> Result<()> {
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
 
@@ -432,26 +456,64 @@ pub fn run_flash(
     let actual_sha = sha256_hex(&raw);
     println!("    Taille : {} octets | SHA-256 : {actual_sha}", raw.len());
 
-    let Some(official) = find_whitelisted_official(&raw) else {
-        let allowed: Vec<String> = OFFICIAL_FIRMWARE_WHITELIST
-            .iter()
-            .map(|e| format!("{} ({} octets, SHA-256 {})", e.version, e.size, e.sha256))
-            .collect();
-        bail!(
-            "Fichier refusé par sécurité : ce binaire ne figure pas dans la liste blanche des firmwares officiels Legrand.\n\
-             Versions officielles autorisées :\n  - {}",
-            allowed.join("\n  - ")
-        );
-    };
-
-    println!(
-        "[+] Firmware autorisé reconnu dans la liste blanche : {} ({} octets)",
-        official.version, official.size
-    );
+    let prechecked_meta = precheck_firmware_before_connect(firmware_hex, &raw, allow_unverified)?;
 
     let target_port = resolve_target_port(requested_port)?;
     println!("[*] Connexion et pré-checks sur {target_port}...");
-    let _info = probe_and_arm_bootloader(&target_port)?;
+    let mut session = SerialSession::open(&target_port)?;
+    let info = session.probe_board_info()?;
+    ensure_idle_state_a(&info)?;
+
+    let trust = resolve_trust_with_board(&raw, prechecked_meta, &info, allow_unverified)?;
+    match &trust {
+        FirmwareTrust::Level1Whitelisted(official) => {
+            println!(
+                "[+] Niveau 1 (Whitelist) : Firmware autorisé reconnu ({}, {} octets)",
+                official.version, official.size
+            );
+        }
+        FirmwareTrust::Level2VerifiedBackup(meta) => {
+            println!(
+                "[+] Niveau 2 (Backup authentifié) : Version hors whitelist, reconnue comme sauvegarde intacte de CETTE borne."
+            );
+            println!(
+                "    - SN borne : {} | Version : {} | Créé le : {}",
+                meta.serial_number,
+                meta.software_version.as_deref().unwrap_or("<inconnu>"),
+                meta.created_at
+            );
+            println!("    - Contrôles AVR ATmega2560 & empreinte Legrand : OK");
+        }
+        FirmwareTrust::Level3UnverifiedExpert { size, sha256 } => {
+            println!(
+                "\n[!] NIVEAU 3 (MODE EXPERT --allow-unverified) :\n    \
+                 Ce binaire ({size} octets, SHA-256 {sha256}) ne figure NI dans la whitelist,\n    \
+                 NI comme sauvegarde authentifiée de cette borne.\n    \
+                 Les contrôles structurels AVR ATmega2560 et marqueurs vitaux Legrand ont réussi."
+            );
+            if !std::io::stdin().is_terminal() {
+                drop(session);
+                bail!(
+                    "Mode Niveau 3 (--allow-unverified) : confirmation interactive requise (tapez FLASH)."
+                );
+            }
+            let confirmation: String = Input::new()
+                .with_prompt("Tapez FLASH en majuscules pour confirmer l'écriture")
+                .interact_text()?;
+            if confirmation.trim() != "FLASH" {
+                drop(session);
+                bail!("Flash Niveau 3 annulé (confirmation 'FLASH' non saisie).");
+            }
+        }
+    }
+
+    let identity = info.to_auth_identity()?;
+    let auth_code = compute_update_auth(&identity)?;
+    println!("[*] Envoi de UpdateAuth:... pour armer le bootloader...");
+    session.arm_bootloader(&auth_code)?;
+    println!("[+] Bootloader armé (UpdateCodeOK). Libération du port série...");
+    drop(session);
+    wait_for_bootloader_boot(Duration::from_secs(9));
 
     println!("[*] Écriture et vérification Flash via avrdude...");
     avrdude.write_flash(&target_port, firmware_hex)?;

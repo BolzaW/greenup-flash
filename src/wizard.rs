@@ -304,7 +304,7 @@ fn wizard_flash(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
         return Ok(());
     }
 
-    run_flash(&firmware_hex, Some(&port), None)
+    run_flash(&firmware_hex, Some(&port), None, false)
 }
 
 fn wizard_patch(

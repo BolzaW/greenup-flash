@@ -66,7 +66,7 @@ pub enum Commands {
         avrdude_path: Option<PathBuf>,
     },
 
-    /// Flash un firmware Intel HEX autorisé (liste blanche) sur la borne
+    /// Flash un firmware Intel HEX autorisé (liste blanche ou backup .meta.json vérifié) sur la borne
     Flash {
         /// Chemin du fichier .hex autorisé à flasher
         firmware_hex: PathBuf,
@@ -78,6 +78,10 @@ pub enum Commands {
         /// Chemin explicite vers l'exécutable avrdude
         #[arg(long)]
         avrdude_path: Option<PathBuf>,
+
+        /// [EXPERT CLI] Autorise le flash d'un binaire hors whitelist/sans .meta.json (après contrôles AVR/Legrand et confirmation explicite)
+        #[arg(long)]
+        allow_unverified: bool,
     },
 
     /// Applique en local un patch embarqué sur un fichier Intel HEX d'origine sans borne connectée

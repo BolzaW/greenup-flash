@@ -24,7 +24,10 @@
 
 - **Zéro code propriétaire redistribué** : Les correctifs open-source sont embarqués sous forme de manifestes JSON différentiels (`patches/*.json`), appliqués localement sur votre propre sauvegarde.
 - **Double verrou cryptographique SHA-256** : Vérification stricte du SHA-256 du firmware source avant patch **et** du binaire reconstruit avant toute écriture en Flash.
-- **Liste blanche SHA-256 des firmwares autorisés (`flash`)** : Seuls les firmwares vérifiés figurant dans la liste blanche peuvent être flashés directement via `flash`.
+- **Modèle de confiance à 3 niveaux & contrôles AVR/Legrand (`flash`)** :
+  - *Niveau 1 (Whitelist)* : Les firmwares officiels Legrand certifiés (et futurs firmwares custom figés) sont autorisés directement.
+  - *Niveau 2 (Backup local authentifié)* : Chaque dump (`backup` / `install-custom`) génère un reçu `.meta.json` lié au numéro de série de la borne et au SHA-256, permettant de re-flasher votre propre sauvegarde sur cette même borne même si la version n'est pas encore en whitelist.
+  - *Niveau 3 (Mode expert CLI `--allow-unverified`)* : Option CLI explicite (absente du wizard) imposant les contrôles AVR ATmega2560, la protection du bootloader (`< 0x3E000`), la vérification des chaînes UART Legrand vitales et la saisie de `FLASH`.
 - **Sauvegarde automatique horodatée** : Chaque opération `install-custom` crée au préalable un dump de la Flash d'origine dans `./backups/` (ignoré par Git).
 - **Sécurité matérielle & OS** : Refus d'entrer en bootloader si la borne n'est pas au repos (`State:A`, véhicule débranché) et contrôle `/proc/<pid>/fd` sous Linux pour empêcher toute collision série avec un service actif (`greenup-link`, stack Java).
 - **Assistant interactif bilingue (FR / EN)** : Lancez `greenup-flash` sans argument pour obtenir un menu guidé style Clonezilla, ou utilisez les sous-commandes CLI directes.

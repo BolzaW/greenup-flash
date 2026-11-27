@@ -5,6 +5,7 @@ pub mod avrdude;
 pub mod bootloader_debug;
 pub mod cli;
 pub mod commands;
+pub mod firmware_trust;
 pub mod i18n;
 pub mod intel_hex;
 pub mod patch;

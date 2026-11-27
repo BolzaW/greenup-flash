@@ -24,7 +24,10 @@
 
 - **Zero proprietary code redistributed**: Open-source patches are embedded as differential JSON manifests (`patches/*.json`) and applied locally onto your own station dump.
 - **Dual SHA-256 cryptographic lock**: Strict SHA-256 verification of the source firmware before patching **and** of the reconstructed binary before writing to Flash.
-- **Authorized firmware SHA-256 whitelist (`flash`)**: Only verified whitelisted firmware images can be flashed directly via `flash`.
+- **3-level trust model & AVR/Legrand sanity checks (`flash`)**:
+  - *Level 1 (Whitelist)*: Verified official Legrand firmwares (and future frozen custom builds) are allowed directly.
+  - *Level 2 (Authenticated local backup)*: Every `backup` / `install-custom` dump creates a `.meta.json` receipt bound to the station's serial number and SHA-256, allowing you to re-flash your own legitimate backup on the same station even if its version isn't whitelisted yet.
+  - *Level 3 (CLI expert `--allow-unverified`)*: Explicit flag outside the wizard with AVR ATmega2560 reset-vector, bootloader-protection (`< 0x3E000`), and vital Legrand UART recovery marker checks plus `FLASH` confirmation.
 - **Automatic timestamped backups**: Every `install-custom` operation dumps the original Flash into `./backups/` first (git-ignored).
 - **Hardware & OS safety**: Refuses to enter bootloader unless the station is completely idle (`State:A`, vehicle unplugged) and checks `/proc/<pid>/fd` on Linux to prevent serial port collisions with background services (`greenup-link`, Java stack).
 - **Bilingual Interactive Wizard (EN / FR)**: Launch `greenup-flash` with no arguments for a guided Clonezilla-style menu, or use direct CLI subcommands.
