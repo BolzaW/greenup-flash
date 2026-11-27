@@ -17,7 +17,7 @@ use crate::firmware_trust::{
     FirmwareTrust, precheck_firmware_before_connect, resolve_trust_with_board,
     write_backup_metadata,
 };
-use crate::i18n::Lang;
+use crate::i18n::{Lang, Messages};
 use crate::intel_hex::{encode_intel_hex, read_intel_hex_file, strip_bootloader_and_trim_ff};
 use crate::patch::{PatchManifest, sha256_hex};
 use crate::serial_client::{BoardInfo, SerialSession, list_serial_ports};
@@ -45,7 +45,7 @@ pub async fn run(cli: Cli) -> Result<()> {
             Ok(())
         }
         Commands::InstallCustom { port, avrdude_path } => {
-            run_install_custom(port.as_deref(), avrdude_path.as_deref(), &manifests)
+            run_install_custom(port.as_deref(), avrdude_path.as_deref(), &manifests, lang)
         }
         Commands::Flash {
             firmware_hex,
@@ -271,6 +271,7 @@ pub fn run_install_custom(
     requested_port: Option<&str>,
     avrdude_path: Option<&Path>,
     manifests: &[PatchManifest],
+    lang: Lang,
 ) -> Result<()> {
     // Étape 1/6 — Info & pré-checks
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
@@ -425,6 +426,31 @@ pub fn run_install_custom(
             temp_hex_path.display()
         )
     })?;
+
+    // Confirmation ultime juste avant la phase d'écriture Flash (les étapes 1 à 4 sont 100 % en lecture/mémoire)
+    if std::io::stdin().is_terminal() {
+        let msg = Messages::load(lang);
+        println!();
+        println!(
+            "{}",
+            dialoguer::console::style(&msg.install_custom_confirm)
+                .yellow()
+                .bold()
+        );
+        println!();
+        let items = [msg.no_label.as_str(), msg.yes_label.as_str()];
+        let idx = Select::new().items(&items).default(0).interact()?;
+        if idx != 1 {
+            let _ = std::fs::remove_file(&temp_hex_path);
+            println!("{}", msg.install_custom_cancelled);
+            println!(
+                "    (Votre sauvegarde reste disponible : {})",
+                backup_path.display()
+            );
+            return Ok(());
+        }
+        println!();
+    }
 
     // Étape 5/6 — Info post-reboot, armement bootloader & écriture Flash via avrdude
     let write_result = (|| -> Result<()> {

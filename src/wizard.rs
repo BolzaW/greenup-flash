@@ -85,7 +85,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
 
         println!();
         let outcome: Result<()> = match selection {
-            0 => wizard_install_custom(&theme, manifests, &msg),
+            0 => wizard_install_custom(&theme, manifests, lang, &msg),
             1 => wizard_info(&theme, manifests, &msg),
             2 => wizard_backup(&theme, &msg),
             3 => wizard_flash(&theme, &msg),
@@ -249,6 +249,7 @@ fn wizard_backup(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
 fn wizard_install_custom(
     theme: &ColorfulTheme,
     manifests: &[PatchManifest],
+    lang: Lang,
     msg: &Messages,
 ) -> Result<()> {
     let Some(port) = prompt_serial_port(theme, msg)? else {
@@ -262,13 +263,9 @@ fn wizard_install_custom(
     );
     println!("{}", msg.install_custom_summary_pipeline);
     println!("{}", msg.install_custom_summary_checks);
+    println!();
 
-    if !prompt_yes_no(theme, &msg.install_custom_confirm, msg, false)? {
-        println!("{}", msg.install_custom_cancelled);
-        return Ok(());
-    }
-
-    run_install_custom(Some(&port), None, manifests)
+    run_install_custom(Some(&port), None, manifests, lang)
 }
 
 fn wizard_flash(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
