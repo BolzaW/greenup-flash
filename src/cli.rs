@@ -51,8 +51,8 @@ pub enum Commands {
         avrdude_path: Option<PathBuf>,
     },
 
-    /// Pipeline complet : pré-checks -> backup -> patch vérifié SHA-256 -> flash -> vérification post-reboot
-    Flash {
+    /// Pipeline complet : lit le firmware de la borne, applique le patch custom puis le flash
+    InstallCustom {
         /// Port série de la borne (ex: COM3, /dev/ttyACM0). Auto-détecté si omis.
         #[arg(short, long)]
         port: Option<String>,
@@ -66,10 +66,10 @@ pub enum Commands {
         avrdude_path: Option<PathBuf>,
     },
 
-    /// Restaure un fichier firmware Intel HEX sauvegardé vers la borne
-    Restore {
-        /// Chemin du fichier .hex de sauvegarde à restaurer
-        backup_hex: PathBuf,
+    /// Flash un firmware Intel HEX autorisé (liste blanche) sur la borne
+    Flash {
+        /// Chemin du fichier .hex autorisé à flasher
+        firmware_hex: PathBuf,
 
         /// Port série de la borne (ex: COM3, /dev/ttyACM0). Auto-détecté si omis.
         #[arg(short, long)]
@@ -80,13 +80,20 @@ pub enum Commands {
         avrdude_path: Option<PathBuf>,
     },
 
-    /// Applique hors-ligne un patch embarqué sur un fichier Intel HEX d'origine sans borne connectée
-    PatchOnly {
+    /// Applique en local un patch embarqué sur un fichier Intel HEX d'origine sans borne connectée
+    Patch {
         /// Fichier Intel HEX officiel en entrée
         input_hex: PathBuf,
 
         /// Fichier Intel HEX patché en sortie
         output_hex: PathBuf,
+    },
+
+    /// Met à jour un firmware officiel (1.17/1.18 -> 1.19.02 via bdiff) [pas encore développé]
+    Update {
+        /// Port série de la borne (ex: COM3, /dev/ttyACM0). Auto-détecté si omis.
+        #[arg(short, long)]
+        port: Option<String>,
     },
 
     /// Ouvre le menu de diagnostic bootloader STK500v2 (CMD_SIGN_ON, LEAVE_PROGMODE, DTR/RTS...)

@@ -24,8 +24,8 @@
 
 - **Zero proprietary code redistributed**: Open-source patches are embedded as differential JSON manifests (`patches/*.json`) and applied locally onto your own station dump.
 - **Dual SHA-256 cryptographic lock**: Strict SHA-256 verification of the source firmware before patching **and** of the reconstructed binary before writing to Flash.
-- **Official firmware SHA-256 whitelist (`restore`)**: Only verified official Legrand firmware images can be flashed unpatched via `restore`.
-- **Automatic timestamped backups**: Every `flash` operation dumps the original Flash into `./backups/` first (git-ignored).
+- **Authorized firmware SHA-256 whitelist (`flash`)**: Only verified whitelisted firmware images can be flashed directly via `flash`.
+- **Automatic timestamped backups**: Every `install-custom` operation dumps the original Flash into `./backups/` first (git-ignored).
 - **Hardware & OS safety**: Refuses to enter bootloader unless the station is completely idle (`State:A`, vehicle unplugged) and checks `/proc/<pid>/fd` on Linux to prevent serial port collisions with background services (`greenup-link`, Java stack).
 - **Bilingual Interactive Wizard (EN / FR)**: Launch `greenup-flash` with no arguments for a guided Clonezilla-style menu, or use direct CLI subcommands.
 
@@ -56,14 +56,17 @@ cargo run -- info --port /dev/ttyUSB0
 # Back up the current Flash via STK500v2 bootloader into ./backups/
 cargo run -- backup --port /dev/ttyUSB0
 
-# Full pipeline: pre-checks -> backup -> SHA-256 verified patch -> flash + verify -> post-reboot check
-cargo run -- flash --port /dev/ttyUSB0
+# Full pipeline: pre-checks -> backup -> SHA-256 verified custom patch -> flash + verify -> post-reboot check
+cargo run -- install-custom --port /dev/ttyUSB0
 
-# Restore a backup or flash a whitelisted official Intel HEX without patching
-cargo run -- restore ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
+# Flash a whitelisted firmware Intel HEX directly to the station
+cargo run -- flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
 
-# Apply an embedded patch offline on an official .hex file
-cargo run -- patch-only FirmwareBoardA-V01_19_02.hex patched_v00_11_90.hex
+# Apply an embedded patch locally on an official .hex file
+cargo run -- patch FirmwareBoardA-V01_19_02.hex patched_v00_11_90.hex
+
+# Official firmware update via embedded bdiff (coming soon)
+cargo run -- update --port /dev/ttyUSB0
 ```
 
 ### Cross-compiling for Raspberry Pi (`aarch64`)

@@ -11,7 +11,7 @@ use crate::avrdude::{AvrdudeStatus, MIN_AVRDUDE_VERSION, check_status};
 use crate::bootloader_debug;
 use crate::cli::Cli;
 use crate::commands::{
-    DEFAULT_BACKUPS_DIR, run_backup, run_flash, run_info, run_patch_only, run_restore,
+    DEFAULT_BACKUPS_DIR, run_backup, run_flash, run_info, run_install_custom, run_patch,
 };
 use crate::i18n::{Lang, Messages};
 use crate::patch::PatchManifest;
@@ -36,11 +36,12 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
     loop {
         println!();
         let mut choices: Vec<&str> = vec![
-            msg.menu_flash.as_str(),
+            msg.menu_install_custom.as_str(),
             msg.menu_info.as_str(),
             msg.menu_backup.as_str(),
-            msg.menu_restore.as_str(),
-            msg.menu_patch_only.as_str(),
+            msg.menu_flash.as_str(),
+            msg.menu_patch.as_str(),
+            msg.menu_update.as_str(),
             msg.menu_language.as_str(),
         ];
         let debug_idx = if debug_mode {
@@ -61,7 +62,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
             .context(msg.selection_cancelled.clone())?;
 
         // Changement de langue à chaud avec nettoyage d'écran
-        if selection == 5 {
+        if selection == 6 {
             if let Some(new_lang) = prompt_language(&theme, lang, &msg)? {
                 lang = new_lang;
                 msg = Messages::load(lang);
@@ -83,11 +84,15 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
 
         println!();
         let outcome: Result<()> = match selection {
-            0 => wizard_flash(&theme, manifests, &msg),
+            0 => wizard_install_custom(&theme, manifests, &msg),
             1 => wizard_info(&theme, manifests, &msg),
             2 => wizard_backup(&theme, &msg),
-            3 => wizard_restore(&theme, &msg),
-            4 => wizard_patch_only(&theme, manifests, &msg),
+            3 => wizard_flash(&theme, &msg),
+            4 => wizard_patch(&theme, manifests, &msg),
+            5 => {
+                println!("{}", msg.update_not_implemented);
+                Ok(())
+            }
             _ => {
                 println!("{}", msg.goodbye);
                 return Ok(());
@@ -234,15 +239,20 @@ fn wizard_backup(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
     Ok(())
 }
 
-fn wizard_flash(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messages) -> Result<()> {
+fn wizard_install_custom(
+    theme: &ColorfulTheme,
+    manifests: &[PatchManifest],
+    msg: &Messages,
+) -> Result<()> {
     let Some(port) = prompt_serial_port(theme, msg)? else {
         return Ok(());
     };
 
-    let use_existing_hex = prompt_yes_no(theme, &msg.flash_use_existing_hex, msg, false)?;
+    let use_existing_hex =
+        prompt_yes_no(theme, &msg.install_custom_use_existing_hex, msg, false)?;
 
     let input_hex = if use_existing_hex {
-        match prompt_hex_file(theme, &msg.flash_select_source_hex, msg)? {
+        match prompt_hex_file(theme, &msg.install_custom_select_source_hex, msg)? {
             Some(path) => Some(path),
             None => return Ok(()),
         }
@@ -250,56 +260,59 @@ fn wizard_flash(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messag
         None
     };
 
-    println!("\n{}", msg.flash_summary_title);
-    println!("{}", msg.flash_summary_port.replace("{port}", &port));
+    println!("\n{}", msg.install_custom_summary_title);
+    println!(
+        "{}",
+        msg.install_custom_summary_port.replace("{port}", &port)
+    );
     match &input_hex {
         Some(p) => println!(
             "{}",
-            msg.flash_summary_source_file
+            msg.install_custom_summary_source_file
                 .replace("{path}", &p.display().to_string())
         ),
-        None => println!("{}", msg.flash_summary_source_dump),
+        None => println!("{}", msg.install_custom_summary_source_dump),
     }
-    println!("{}", msg.flash_summary_checks);
+    println!("{}", msg.install_custom_summary_checks);
 
-    if !prompt_yes_no(theme, &msg.flash_confirm, msg, false)? {
-        println!("{}", msg.flash_cancelled);
+    if !prompt_yes_no(theme, &msg.install_custom_confirm, msg, false)? {
+        println!("{}", msg.install_custom_cancelled);
         return Ok(());
     }
 
-    run_flash(Some(&port), input_hex.as_deref(), None, manifests)
+    run_install_custom(Some(&port), input_hex.as_deref(), None, manifests)
 }
 
-fn wizard_restore(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
-    let Some(backup_hex) = prompt_hex_file(theme, &msg.restore_select_hex, msg)? else {
+fn wizard_flash(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
+    let Some(firmware_hex) = prompt_hex_file(theme, &msg.flash_select_hex, msg)? else {
         return Ok(());
     };
     let Some(port) = prompt_serial_port(theme, msg)? else {
         return Ok(());
     };
 
-    println!("\n{}", msg.restore_summary_title);
+    println!("\n{}", msg.flash_summary_title);
     println!(
         "{}",
-        msg.restore_summary_file
-            .replace("{path}", &backup_hex.display().to_string())
+        msg.flash_summary_file
+            .replace("{path}", &firmware_hex.display().to_string())
     );
-    println!("{}", msg.restore_summary_port.replace("{port}", &port));
+    println!("{}", msg.flash_summary_port.replace("{port}", &port));
 
-    if !prompt_yes_no(theme, &msg.restore_confirm, msg, false)? {
-        println!("{}", msg.restore_cancelled);
+    if !prompt_yes_no(theme, &msg.flash_confirm, msg, false)? {
+        println!("{}", msg.flash_cancelled);
         return Ok(());
     }
 
-    run_restore(&backup_hex, Some(&port), None)
+    run_flash(&firmware_hex, Some(&port), None)
 }
 
-fn wizard_patch_only(
+fn wizard_patch(
     theme: &ColorfulTheme,
     manifests: &[PatchManifest],
     msg: &Messages,
 ) -> Result<()> {
-    let Some(input_hex) = prompt_hex_file(theme, &msg.patch_only_select_hex, msg)? else {
+    let Some(input_hex) = prompt_hex_file(theme, &msg.patch_select_hex, msg)? else {
         return Ok(());
     };
 
@@ -309,11 +322,11 @@ fn wizard_patch_only(
         .unwrap_or_else(|| "patched_v00_11_90.hex".to_string());
 
     let out_str: String = Input::with_theme(theme)
-        .with_prompt(&msg.patch_only_output_prompt)
+        .with_prompt(&msg.patch_output_prompt)
         .default(default_out)
         .interact_text()?;
 
-    run_patch_only(&input_hex, Path::new(out_str.trim()), manifests)
+    run_patch(&input_hex, Path::new(out_str.trim()), manifests)
 }
 
 fn prompt_serial_port(theme: &ColorfulTheme, msg: &Messages) -> Result<Option<String>> {

@@ -39,25 +39,26 @@ pub async fn run(cli: Cli) -> Result<()> {
             let _ = run_backup(port.as_deref(), out.as_deref(), avrdude_path.as_deref())?;
             Ok(())
         }
-        Commands::Flash {
+        Commands::InstallCustom {
             port,
             input_hex,
             avrdude_path,
-        } => run_flash(
+        } => run_install_custom(
             port.as_deref(),
             input_hex.as_deref(),
             avrdude_path.as_deref(),
             &manifests,
         ),
-        Commands::Restore {
-            backup_hex,
+        Commands::Flash {
+            firmware_hex,
             port,
             avrdude_path,
-        } => run_restore(&backup_hex, port.as_deref(), avrdude_path.as_deref()),
-        Commands::PatchOnly {
+        } => run_flash(&firmware_hex, port.as_deref(), avrdude_path.as_deref()),
+        Commands::Patch {
             input_hex,
             output_hex,
-        } => run_patch_only(&input_hex, &output_hex, &manifests),
+        } => run_patch(&input_hex, &output_hex, &manifests),
+        Commands::Update { .. } => run_update(),
         Commands::DebugBootloader { port } => {
             let target_port = resolve_target_port(port.as_deref())?;
             bootloader_debug::run_debug_menu(&target_port)
@@ -65,7 +66,15 @@ pub async fn run(cli: Cli) -> Result<()> {
     }
 }
 
-pub fn run_patch_only(
+pub fn run_update() -> Result<()> {
+    println!(
+        "[!] Option 'update' pas encore développée.\n    \
+         Elle permettra prochainement la mise à jour officielle (1.17/1.18 -> 1.19.02) via bdiff embarqué."
+    );
+    Ok(())
+}
+
+pub fn run_patch(
     input_hex: &Path,
     output_hex: &Path,
     manifests: &[PatchManifest],
@@ -181,7 +190,7 @@ pub fn run_backup(
     Ok(backup_path)
 }
 
-pub fn run_flash(
+pub fn run_install_custom(
     requested_port: Option<&str>,
     input_hex: Option<&Path>,
     avrdude_path: Option<&Path>,
@@ -210,7 +219,7 @@ pub fn run_flash(
         bail!(
             "Cette borne exécute déjà le firmware custom V{current_ver_compact}.\n\
              Pour la mettre à jour, fournissez votre sauvegarde officielle d'origine via :\n\
-             greenup-flash flash --port {target_port} --input-hex ./{DEFAULT_BACKUPS_DIR}/backup_011902_....hex"
+             greenup-flash install-custom --port {target_port} --input-hex ./{DEFAULT_BACKUPS_DIR}/backup_011902_....hex"
         );
     }
 
@@ -408,18 +417,18 @@ fn finish_patch_and_write(
     Ok(())
 }
 
-pub fn run_restore(
-    backup_hex: &Path,
+pub fn run_flash(
+    firmware_hex: &Path,
     requested_port: Option<&str>,
     avrdude_path: Option<&Path>,
 ) -> Result<()> {
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
 
     println!(
-        "[*] Validation du fichier de sauvegarde : {}",
-        backup_hex.display()
+        "[*] Validation du fichier firmware : {}",
+        firmware_hex.display()
     );
-    let raw = read_intel_hex_file(backup_hex)?;
+    let raw = read_intel_hex_file(firmware_hex)?;
     let actual_sha = sha256_hex(&raw);
     println!("    Taille : {} octets | SHA-256 : {actual_sha}", raw.len());
 
@@ -436,7 +445,7 @@ pub fn run_restore(
     };
 
     println!(
-        "[+] Firmware officiel reconnu dans la liste blanche : {} ({} octets)",
+        "[+] Firmware autorisé reconnu dans la liste blanche : {} ({} octets)",
         official.version, official.size
     );
 
@@ -444,8 +453,8 @@ pub fn run_restore(
     println!("[*] Connexion et pré-checks sur {target_port}...");
     let _info = probe_and_arm_bootloader(&target_port)?;
 
-    println!("[*] Restauration et vérification Flash via avrdude...");
-    avrdude.write_flash(&target_port, backup_hex)?;
+    println!("[*] Écriture et vérification Flash via avrdude...");
+    avrdude.write_flash(&target_port, firmware_hex)?;
 
     println!("[*] Attente du redémarrage de la borne...");
     let mut post_session = wait_for_board_ready(&target_port, Duration::from_secs(12))?;
@@ -457,7 +466,7 @@ pub fn run_restore(
         .as_deref()
         .map(normalize_version)
         .unwrap_or_else(|| "<non reçu>".to_string());
-    println!("[+] Restauration réussie ! Version active : {active_ver}");
+    println!("[+] Flash réussi ! Version active : {active_ver}");
 
     Ok(())
 }
