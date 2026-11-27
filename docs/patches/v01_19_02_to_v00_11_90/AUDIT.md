@@ -64,8 +64,9 @@ All **98 segments** in `patches/patch_v01_19_02_to_v00_11_90.json` map into **11
 
 ---
 
-## 4. Published Source Code & Hook Reference
+## 4. Published Source Code & Documentation
 
+* **User-Friendly Feature Guide:** [`FEATURES.md`](./FEATURES.md)
 * **Detailed Hook & Segment Map:** [`snippets/hooks_map.md`](./snippets/hooks_map.md)
 * **Upper-SRAM State Layout:** [`snippets/custom_state.h`](./snippets/custom_state.h)
 * **In-Place Linky TIC Parser (`.patched_tic`):** [`snippets/tic_patch.cpp`](./snippets/tic_patch.cpp)

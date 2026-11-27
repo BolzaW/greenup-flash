@@ -39,6 +39,7 @@
 Never flash opaque bytes onto a 230 V / 32 A EVSE without knowing what they do. The custom patch is fully documented and independently auditable:
 
 - **97.43% untouched:** Out of `147,602` bytes in stock `V01.19.02`, **`143,815` bytes remain 100% identical** — including all electrical protection routines (IEC 61851-1 CP/PP state machine, contactor & shunt-trip interlocks, overcurrent/RCD/earth checks, thermal monitoring, watchdog, and the STK500v2 bootloader at `>= 0x3E000`).
+- **Feature Overview:** [`docs/patches/v01_19_02_to_v00_11_90/FEATURES.md`](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (high-level guide to `About?`, `TICInf?`, `TICMode:0..4`, `0.1 A` `CC:` setpoints, and Linky TIC Standard fix).
 - **Full Audit Report:** [`docs/patches/v01_19_02_to_v00_11_90/AUDIT.md`](docs/patches/v01_19_02_to_v00_11_90/AUDIT.md) (cryptographic hashes, untouched subsystem guarantees, compiler flags, and `avr-objdump` verification commands).
 - **Hook & Segment Map:** [`docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md`](docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md) (every single one of the 98 JSON segments accounted for).
 - **Exact C++ Source Code:** [`tic_patch.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/tic_patch.cpp), [`custom_commands.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_commands.cpp), [`custom_state.h`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_state.h).
