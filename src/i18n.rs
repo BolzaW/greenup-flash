@@ -54,6 +54,8 @@ pub struct Messages {
     pub banner_title: String,
     pub banner_embedded_patches: String,
     pub banner_patch_line: String,
+    pub banner_embedded_updates: String,
+    pub banner_update_line: String,
     pub banner_safety_1: String,
     pub banner_safety_2: String,
     pub banner_avrdude_ok: String,
@@ -80,16 +82,12 @@ pub struct Messages {
     pub install_custom_cancelled: String,
     pub flash_cancelled: String,
     pub selection_cancelled: String,
-    pub update_not_implemented: String,
 
     pub backup_confirm: String,
 
-    pub install_custom_use_existing_hex: String,
-    pub install_custom_select_source_hex: String,
     pub install_custom_summary_title: String,
     pub install_custom_summary_port: String,
-    pub install_custom_summary_source_file: String,
-    pub install_custom_summary_source_dump: String,
+    pub install_custom_summary_pipeline: String,
     pub install_custom_summary_checks: String,
     pub install_custom_confirm: String,
 
@@ -101,6 +99,9 @@ pub struct Messages {
 
     pub patch_select_hex: String,
     pub patch_output_prompt: String,
+
+    pub update_select_hex: String,
+    pub update_output_prompt: String,
 
     pub port_prompt: String,
     pub port_prompt_none: String,

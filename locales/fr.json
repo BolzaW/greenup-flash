@@ -1,7 +1,9 @@
 {
   "banner_title": "greenup-flash v{version} — Assistant interactif",
-  "banner_embedded_patches": "Patchs embarqués :",
+  "banner_embedded_patches": "Patchs custom embarqués :",
   "banner_patch_line": "- {mcu} : V{src} -> V{tgt} ({count} segments)",
+  "banner_embedded_updates": "Mises à jour officielles embarquées (bsdiff) :",
+  "banner_update_line": "- {mcu} : V{src} -> V{tgt}",
   "banner_safety_1": "SÉCURITÉ : Débranchez TOUT véhicule de la borne",
   "banner_safety_2": "avant toute lecture ou mise à jour firmware (State:A).",
   "banner_avrdude_ok": "avrdude : OK (v{version})",
@@ -10,12 +12,12 @@
   "banner_avrdude_unknown": "avrdude : détecté (version non reconnue)",
 
   "main_prompt": "Que souhaitez-vous faire ? (flèches ↑/↓ puis Entrée)",
-  "menu_install_custom": "Installer le firmware custom : lit le firmware, applique le patch et flash la borne (install-custom)",
+  "menu_install_custom": "Installer le firmware custom : lit le firmware, met à jour si nécessaire, patch et flash la borne (install-custom)",
   "menu_info": "Diagnostiquer la borne et vérifier la compatibilité (info)",
   "menu_backup": "Sauvegarder le firmware actuel de la borne (backup)",
   "menu_flash": "Flasher un firmware autorisé sur la borne (flash)",
-  "menu_patch": "Patcher un fichier .hex officiel en local (patch)",
-  "menu_update": "Mettre à jour vers un firmware officiel (update) \u001b[2m[bientôt]\u001b[0m",
+  "menu_patch": "Patcher un fichier .hex officiel V01.19.02 en local (patch)",
+  "menu_update": "Mettre à jour un fichier .hex officiel (1.17.77 / 1.18.10 -> 1.19.02) en local (update)",
   "menu_language": "Langue / Language (actuel : Français -> passer en English)",
   "menu_quit": "Quitter",
   "yes_label": "Oui",
@@ -28,16 +30,12 @@
   "install_custom_cancelled": "Installation custom annulée par l'utilisateur.",
   "flash_cancelled": "Flash annulé par l'utilisateur.",
   "selection_cancelled": "Sélection annulée",
-  "update_not_implemented": "[!] Option 'update' pas encore développée (permettra prochainement la mise à jour officielle 1.17/1.18 -> 1.19.02 via bdiff).",
 
   "backup_confirm": "Lancer la sauvegarde de la Flash sur '{port}' dans ./{dir}/ ?",
 
-  "install_custom_use_existing_hex": "Utiliser un fichier .hex d'origine existant (nécessaire si la borne est déjà patchée) ?",
-  "install_custom_select_source_hex": "Sélectionnez le fichier .hex d'origine",
   "install_custom_summary_title": "Récapitulatif avant installation custom :",
   "install_custom_summary_port": "  - Port série    : {port}",
-  "install_custom_summary_source_file": "  - Source .hex   : {path}",
-  "install_custom_summary_source_dump": "  - Source .hex   : Dump automatique de la borne (+ backup horodaté)",
+  "install_custom_summary_pipeline": "  - Pipeline      : info -> backup -> update (si 1.17.77/1.18.10) -> patch -> info -> flash",
   "install_custom_summary_checks": "  - Vérifications : State:A obligatoire + double SHA-256 + relecture avrdude",
   "install_custom_confirm": "ATTENTION : L'écriture du firmware custom en mémoire Flash va être lancée. Véhicule débranché, voulez-vous vraiment continuer ?",
 
@@ -47,8 +45,11 @@
   "flash_summary_port": "  - Port série   : {port}",
   "flash_confirm": "ATTENTION : L'écriture en mémoire Flash va être lancée. Véhicule débranché, confirmez-vous vouloir continuer ?",
 
-  "patch_select_hex": "Sélectionnez le fichier .hex officiel à patcher",
+  "patch_select_hex": "Sélectionnez le fichier .hex officiel V01.19.02 à patcher",
   "patch_output_prompt": "Chemin du fichier .hex patché en sortie",
+
+  "update_select_hex": "Sélectionnez le fichier .hex officiel source (V01.17.77 ou V01.18.10)",
+  "update_output_prompt": "Chemin du fichier .hex V01.19.02 en sortie",
 
   "port_prompt": "Sélectionnez le port série de la borne",
   "port_prompt_none": "Aucun port série détecté — que souhaitez-vous faire ?",

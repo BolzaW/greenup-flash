@@ -11,6 +11,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 use crate::auth::{compact_version, compute_update_auth, normalize_version};
 use crate::avrdude::AvrdudeRunner;
 use crate::bootloader_debug;
+use crate::bsdiff_update::{OFFICIAL_UPDATE_PATCHES, OfficialUpdatePatch};
 use crate::cli::{Cli, Commands};
 use crate::firmware_trust::{
     FirmwareTrust, precheck_firmware_before_connect, resolve_trust_with_board,
@@ -43,16 +44,9 @@ pub async fn run(cli: Cli) -> Result<()> {
             let _ = run_backup(port.as_deref(), out.as_deref(), avrdude_path.as_deref())?;
             Ok(())
         }
-        Commands::InstallCustom {
-            port,
-            input_hex,
-            avrdude_path,
-        } => run_install_custom(
-            port.as_deref(),
-            input_hex.as_deref(),
-            avrdude_path.as_deref(),
-            &manifests,
-        ),
+        Commands::InstallCustom { port, avrdude_path } => {
+            run_install_custom(port.as_deref(), avrdude_path.as_deref(), &manifests)
+        }
         Commands::Flash {
             firmware_hex,
             port,
@@ -68,7 +62,10 @@ pub async fn run(cli: Cli) -> Result<()> {
             input_hex,
             output_hex,
         } => run_patch(&input_hex, &output_hex, &manifests),
-        Commands::Update { .. } => run_update(),
+        Commands::Update {
+            input_hex,
+            output_hex,
+        } => run_update(&input_hex, &output_hex),
         Commands::DebugBootloader { port } => {
             let target_port = resolve_target_port(port.as_deref())?;
             bootloader_debug::run_debug_menu(&target_port)
@@ -76,11 +73,70 @@ pub async fn run(cli: Cli) -> Result<()> {
     }
 }
 
-pub fn run_update() -> Result<()> {
+pub fn run_update(input_hex: &Path, output_hex: &Path) -> Result<()> {
     println!(
-        "[!] Option 'update' pas encore développée.\n    \
-         Elle permettra prochainement la mise à jour officielle (1.17/1.18 -> 1.19.02) via bdiff embarqué."
+        "[*] Lecture du firmware officiel source : {}",
+        input_hex.display()
     );
+    let source_bytes = read_intel_hex_file(input_hex)?;
+    println!(
+        "    Taille décodée : {} octets | SHA-256 complet : {}",
+        source_bytes.len(),
+        sha256_hex(&source_bytes)
+    );
+
+    let Some(updater) = OfficialUpdatePatch::find_matching_source(&source_bytes) else {
+        let supported: Vec<String> = OFFICIAL_UPDATE_PATCHES
+            .iter()
+            .map(|u| {
+                format!(
+                    "V{} ({} octets, SHA-256 {}) -> V{}",
+                    u.source_version, u.source_size, u.source_sha256, u.target_version
+                )
+            })
+            .collect();
+        bail!(
+            "Aucune mise à jour officielle bsdiff embarquée ne correspond à ce fichier source.\n\
+             Versions sources supportées pour `update` :\n  - {}",
+            supported.join("\n  - ")
+        );
+    };
+
+    println!(
+        "[*] Application de la mise à jour officielle bsdiff : V{} -> V{} ...",
+        updater.source_version, updater.target_version
+    );
+    let updated_bytes = updater.apply(&source_bytes)?;
+
+    let ihex_output = encode_intel_hex(&updated_bytes)?;
+    if let Some(parent) = output_hex.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).with_context(|| {
+            format!(
+                "Impossible de créer le dossier parent : {}",
+                parent.display()
+            )
+        })?;
+    }
+    std::fs::write(output_hex, ihex_output)
+        .with_context(|| format!("Impossible d'écrire le fichier : {}", output_hex.display()))?;
+
+    println!("[+] Mise à jour officielle reconstituée et vérifiée par double SHA-256 :");
+    println!(
+        "    - Source : V{} ({} octets) | SHA-256 {}",
+        updater.source_version, updater.source_size, updater.source_sha256
+    );
+    println!(
+        "    - Cible  : V{} ({} octets) | SHA-256 {}",
+        updater.target_version, updater.target_size, updater.target_sha256
+    );
+    println!("    - Sortie : {}", output_hex.display());
+    println!(
+        "    - Note   : ce fichier V{} officiel est reconnu dans la whitelist (prêt pour `flash` ou `patch`).",
+        updater.target_version
+    );
+
     Ok(())
 }
 
@@ -213,15 +269,14 @@ pub fn run_backup(
 
 pub fn run_install_custom(
     requested_port: Option<&str>,
-    input_hex: Option<&Path>,
     avrdude_path: Option<&Path>,
     manifests: &[PatchManifest],
 ) -> Result<()> {
-    // Étape 1 — Pré-checks
+    // Étape 1/6 — Info & pré-checks
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
     let target_port = resolve_target_port(requested_port)?;
 
-    println!("[*] Étape 1/5 — Pré-checks sur {target_port}...");
+    println!("[*] Étape 1/6 — Info & pré-checks sur {target_port}...");
     let mut session = SerialSession::open(&target_port)?;
     let info = session.probe_board_info()?;
     ensure_idle_state_a(&info)?;
@@ -235,32 +290,37 @@ pub fn run_install_custom(
         .iter()
         .any(|m| m.target_version == current_ver_compact);
 
-    if already_patched && input_hex.is_none() {
+    if already_patched {
         drop(session);
         bail!(
             "Cette borne exécute déjà le firmware custom V{current_ver_compact}.\n\
-             Pour la mettre à jour, fournissez votre sauvegarde officielle d'origine via :\n\
-             greenup-flash install-custom --port {target_port} --input-hex ./{DEFAULT_BACKUPS_DIR}/backup_011902_....hex"
+             Pour intervenir manuellement (restaurer, mettre à jour ou patcher un fichier local), utilisez les commandes unitaires : `backup`, `update`, `patch`, `flash`."
         );
     }
 
-    if input_hex.is_none()
-        && !already_patched
-        && PatchManifest::find_by_source_version(manifests, &current_ver_compact).is_none()
-    {
+    let direct_patch = PatchManifest::find_by_source_version(manifests, &current_ver_compact);
+    let via_update = OfficialUpdatePatch::find_by_source_version(&current_ver_compact)
+        .filter(|u| PatchManifest::find_by_source_version(manifests, u.target_version).is_some());
+
+    if let Some(u) = via_update {
+        println!(
+            "[i] Version officielle V{} détectée : une mise à jour automatique vers V{} (bsdiff) sera appliquée avant le patch custom.",
+            u.source_version, u.target_version
+        );
+    } else if direct_patch.is_none() {
         let sw_display = info
             .software_version
             .as_deref()
             .map(normalize_version)
             .unwrap_or_else(|| "<inconnu>".to_string());
         println!(
-            "\n[!] Version firmware inattendue détectée ({sw_display}) : aucun patch embarqué ne s'applique à cette version."
+            "\n[!] Version firmware non supportée ({sw_display}) : ni patch custom direct, ni mise à jour officielle bsdiff embarquée pour cette version."
         );
         if std::io::stdin().is_terminal() {
             println!(
                 "\n{}",
                 dialoguer::console::style(
-                    "Le patch ne pourra pas être appliqué. Voulez-vous tout de même effectuer la sauvegarde (dump) de cette version ?"
+                    "L'installation custom ne pourra pas aller au bout. Voulez-vous tout de même effectuer la sauvegarde (dump) de cette version ?"
                 )
                 .bold()
             );
@@ -273,13 +333,13 @@ pub fn run_install_custom(
             if !dump_anyway {
                 drop(session);
                 bail!(
-                    "Opération interrompue par l'utilisateur (version {sw_display} non patchable)."
+                    "Opération interrompue par l'utilisateur (version {sw_display} non supportée)."
                 );
             }
         } else {
             drop(session);
             bail!(
-                "Version {sw_display} non supportée pour le patch (utilisez `backup` pour sauvegarder uniquement)."
+                "Version {sw_display} non supportée pour `install-custom` (utilisez `backup` pour sauvegarder uniquement)."
             );
         }
     }
@@ -287,26 +347,8 @@ pub fn run_install_custom(
     let identity = info.to_auth_identity()?;
     let auth_code = compute_update_auth(&identity)?;
 
-    // Étape 2 & 3 — Dump Flash (si --input-hex non fourni) + Patch en mémoire
-    if let Some(hex_path) = input_hex {
-        println!(
-            "[*] Étape 2/5 — Chargement du firmware source fourni : {}",
-            hex_path.display()
-        );
-        let source_bytes = read_intel_hex_file(hex_path)?;
-        return finish_patch_and_write(
-            &avrdude,
-            &target_port,
-            &source_bytes,
-            None,
-            false,
-            Some(session),
-            &auth_code,
-            manifests,
-        );
-    }
-
-    println!("[*] Étape 2/5 — Armement du bootloader pour sauvegarde préalable...");
+    // Étape 2/6 — Bootloader & lecture Flash (sauvegarde + reçu .meta.json)
+    println!("[*] Étape 2/6 — Armement du bootloader pour sauvegarde préalable...");
     session.arm_bootloader(&auth_code)?;
     drop(session);
     wait_for_bootloader_boot(Duration::from_secs(9));
@@ -317,7 +359,7 @@ pub fn run_install_custom(
         &current_ver_compact
     });
     println!(
-        "[*] Étape 3/5 — Lecture Flash vers {} ...",
+        "[*] Lecture Flash vers {} ...",
         backup_path.display()
     );
     avrdude.read_flash(&target_port, &backup_path)?;
@@ -338,38 +380,33 @@ pub fn run_install_custom(
         meta_path.display()
     );
 
-    // Réouverture différée après redémarrage pour la phase d'écriture
-    finish_patch_and_write(
-        &avrdude,
-        &target_port,
-        &bytes,
-        Some(&backup_path),
-        true,
-        None,
-        &auth_code,
-        manifests,
-    )
-}
+    // Étape 3/6 — Mise à jour intermédiaire bsdiff vers V01.19.02 si nécessaire
+    let base_bytes = if let Some(updater) = OfficialUpdatePatch::find_matching_source(&bytes) {
+        println!(
+            "[*] Étape 3/6 — Mise à jour officielle en mémoire (bsdiff V{} -> V{})...",
+            updater.source_version, updater.target_version
+        );
+        let updated = updater.apply(&bytes)?;
+        println!(
+            "[+] Firmware V{} reconstitué et validé par double SHA-256 ({} octets).",
+            updater.target_version,
+            updated.len()
+        );
+        updated
+    } else {
+        println!("[*] Étape 3/6 — Aucune mise à jour officielle préalable nécessaire.");
+        bytes
+    };
 
-#[allow(clippy::too_many_arguments)]
-fn finish_patch_and_write(
-    avrdude: &AvrdudeRunner,
-    target_port: &str,
-    source_bytes: &[u8],
-    backup_path: Option<&Path>,
-    needs_reboot_wait_before_write: bool,
-    active_session: Option<SerialSession>,
-    auth_code: &str,
-    manifests: &[PatchManifest],
-) -> Result<()> {
-    // Vérification SHA-256 source + application du patch en mémoire + vérification SHA-256 cible
-    let manifest = find_manifest_or_err(manifests, source_bytes)?;
+    // Étape 4/6 — Application du patch custom en mémoire + double vérification SHA-256
+    println!("[*] Étape 4/6 — Application du patch custom en mémoire...");
+    let manifest = find_manifest_or_err(manifests, &base_bytes)?;
     println!(
-        "[+] Empreinte SHA-256 source validée (V{} -> V{}). Application du patch en mémoire...",
+        "[+] Empreinte SHA-256 source validée (V{} -> V{}). Application du patch...",
         manifest.source_version, manifest.target_version
     );
     let patched_bytes = manifest
-        .apply(source_bytes)
+        .apply(&base_bytes)
         .context("Échec de vérification d'intégrité lors du patch en mémoire")?;
     println!(
         "[+] Empreinte SHA-256 cible validée ({}).",
@@ -389,31 +426,30 @@ fn finish_patch_and_write(
         )
     })?;
 
-    // Étape 4 — Armement bootloader + Flash & vérification avrdude
+    // Étape 5/6 — Info post-reboot, armement bootloader & écriture Flash via avrdude
     let write_result = (|| -> Result<()> {
-        if needs_reboot_wait_before_write {
-            println!("[*] Étape 4/5 — Attente du redémarrage de la borne avant écriture...");
-            let mut session = wait_for_board_ready(target_port, Duration::from_secs(12))?;
-            session.arm_bootloader(auth_code)?;
-            drop(session);
-        } else if let Some(mut session) = active_session {
-            println!("[*] Étape 4/5 — Armement du bootloader avant écriture...");
-            session.arm_bootloader(auth_code)?;
-            drop(session);
-        }
+        println!(
+            "[*] Étape 5/6 — Attente du redémarrage, contrôle info et armement bootloader..."
+        );
+        let mut session = wait_for_board_ready(&target_port, Duration::from_secs(12))?;
+        let pre_write_info = session.probe_board_info()?;
+        ensure_idle_state_a(&pre_write_info)?;
+        let write_auth = compute_update_auth(&pre_write_info.to_auth_identity()?)?;
+        session.arm_bootloader(&write_auth)?;
+        drop(session);
         wait_for_bootloader_boot(Duration::from_secs(9));
 
         println!("[*] Écriture et vérification Flash via avrdude...");
-        avrdude.write_flash(target_port, &temp_hex_path)?;
+        avrdude.write_flash(&target_port, &temp_hex_path)?;
         Ok(())
     })();
 
     let _ = std::fs::remove_file(&temp_hex_path);
     write_result?;
 
-    // Étape 5 — Validation post-flash
-    println!("[*] Étape 5/5 — Attente du redémarrage du firmware patché...");
-    let mut post_session = wait_for_board_ready(target_port, Duration::from_secs(12))?;
+    // Étape 6/6 — Validation post-flash
+    println!("[*] Étape 6/6 — Attente du redémarrage du firmware patché...");
+    let mut post_session = wait_for_board_ready(&target_port, Duration::from_secs(12))?;
     let post_info = post_session.probe_board_info()?;
     drop(post_session);
 
@@ -425,16 +461,14 @@ fn finish_patch_and_write(
 
     println!();
     println!("====================================================");
-    println!("  FLASH TERMINÉ ET VÉRIFIÉ AVEC SUCCÈS !");
+    println!("  INSTALLATION CUSTOM TERMINÉE ET VÉRIFIÉE !");
     println!("====================================================");
     println!("  Version active : {active_ver}");
     println!(
         "  État borne     : {}",
         post_info.state.as_deref().unwrap_or("<non reçu>")
     );
-    if let Some(bp) = backup_path {
-        println!("  Backup conservé: {}", bp.display());
-    }
+    println!("  Backup conservé: {}", backup_path.display());
     println!("====================================================");
 
     Ok(())
@@ -705,10 +739,28 @@ fn print_board_info(info: &BoardInfo, manifests: &[PatchManifest]) {
                     "[+] Patch compatible disponible : V{} -> V{} ({} segments)",
                     manifest.source_version, manifest.target_version, manifest.segment_count
                 );
+            } else if let Some(updater) = OfficialUpdatePatch::find_by_source_version(sw) {
+                if let Some(manifest) =
+                    PatchManifest::find_by_source_version(manifests, updater.target_version)
+                {
+                    println!(
+                        "[+] Compatible avec install-custom : mise à jour auto V{} -> V{} (bsdiff) puis patch custom V{} -> V{} ({} segments)",
+                        updater.source_version,
+                        updater.target_version,
+                        manifest.source_version,
+                        manifest.target_version,
+                        manifest.segment_count
+                    );
+                } else {
+                    println!(
+                        "[+] Mise à jour officielle disponible : V{} -> V{} (bsdiff)",
+                        updater.source_version, updater.target_version
+                    );
+                }
             } else if manifests.iter().any(|m| m.target_version == compact) {
                 println!("[+] Cette borne exécute déjà le firmware custom {sw_display} !");
             } else {
-                println!("[!] Aucun patch embarqué pour la version détectée ({sw_display}).");
+                println!("[!] Aucun patch ni mise à jour embarqué pour la version détectée ({sw_display}).");
             }
         }
         None => {

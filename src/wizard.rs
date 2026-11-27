@@ -9,9 +9,10 @@ use dialoguer::{Input, Select};
 
 use crate::avrdude::{AvrdudeStatus, MIN_AVRDUDE_VERSION, check_status};
 use crate::bootloader_debug;
+use crate::bsdiff_update::OFFICIAL_UPDATE_PATCHES;
 use crate::cli::Cli;
 use crate::commands::{
-    DEFAULT_BACKUPS_DIR, run_backup, run_flash, run_info, run_install_custom, run_patch,
+    DEFAULT_BACKUPS_DIR, run_backup, run_flash, run_info, run_install_custom, run_patch, run_update,
 };
 use crate::i18n::{Lang, Messages};
 use crate::patch::PatchManifest;
@@ -89,10 +90,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
             2 => wizard_backup(&theme, &msg),
             3 => wizard_flash(&theme, &msg),
             4 => wizard_patch(&theme, manifests, &msg),
-            5 => {
-                println!("{}", msg.update_not_implemented);
-                Ok(())
-            }
+            5 => wizard_update(&theme, &msg),
             _ => {
                 println!("{}", msg.goodbye);
                 return Ok(());
@@ -140,6 +138,15 @@ fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
             .replace("{src}", &m.source_version)
             .replace("{tgt}", &m.target_version)
             .replace("{count}", &m.segment_count.to_string());
+        println!("    {line}");
+    }
+    println!("  {}", msg.banner_embedded_updates);
+    for u in OFFICIAL_UPDATE_PATCHES {
+        let line = msg
+            .banner_update_line
+            .replace("{mcu}", u.mcu)
+            .replace("{src}", u.source_version)
+            .replace("{tgt}", u.target_version);
         println!("    {line}");
     }
     println!();
@@ -248,31 +255,12 @@ fn wizard_install_custom(
         return Ok(());
     };
 
-    let use_existing_hex =
-        prompt_yes_no(theme, &msg.install_custom_use_existing_hex, msg, false)?;
-
-    let input_hex = if use_existing_hex {
-        match prompt_hex_file(theme, &msg.install_custom_select_source_hex, msg)? {
-            Some(path) => Some(path),
-            None => return Ok(()),
-        }
-    } else {
-        None
-    };
-
     println!("\n{}", msg.install_custom_summary_title);
     println!(
         "{}",
         msg.install_custom_summary_port.replace("{port}", &port)
     );
-    match &input_hex {
-        Some(p) => println!(
-            "{}",
-            msg.install_custom_summary_source_file
-                .replace("{path}", &p.display().to_string())
-        ),
-        None => println!("{}", msg.install_custom_summary_source_dump),
-    }
+    println!("{}", msg.install_custom_summary_pipeline);
     println!("{}", msg.install_custom_summary_checks);
 
     if !prompt_yes_no(theme, &msg.install_custom_confirm, msg, false)? {
@@ -280,7 +268,7 @@ fn wizard_install_custom(
         return Ok(());
     }
 
-    run_install_custom(Some(&port), input_hex.as_deref(), None, manifests)
+    run_install_custom(Some(&port), None, manifests)
 }
 
 fn wizard_flash(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
@@ -327,6 +315,24 @@ fn wizard_patch(
         .interact_text()?;
 
     run_patch(&input_hex, Path::new(out_str.trim()), manifests)
+}
+
+fn wizard_update(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
+    let Some(input_hex) = prompt_hex_file(theme, &msg.update_select_hex, msg)? else {
+        return Ok(());
+    };
+
+    let default_out = input_hex
+        .file_stem()
+        .map(|s| format!("{}_v01_19_02.hex", s.to_string_lossy()))
+        .unwrap_or_else(|| "FirmwareBoardA-V01_19_02.hex".to_string());
+
+    let out_str: String = Input::with_theme(theme)
+        .with_prompt(&msg.update_output_prompt)
+        .default(default_out)
+        .interact_text()?;
+
+    run_update(&input_hex, Path::new(out_str.trim()))
 }
 
 fn prompt_serial_port(theme: &ColorfulTheme, msg: &Messages) -> Result<Option<String>> {

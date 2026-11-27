@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod avrdude;
 pub mod bootloader_debug;
+pub mod bsdiff_update;
 pub mod cli;
 pub mod commands;
 pub mod firmware_trust;

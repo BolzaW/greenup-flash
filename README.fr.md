@@ -59,17 +59,17 @@ cargo run -- info --port /dev/ttyUSB0
 # Sauvegarder la Flash actuelle via le bootloader STK500v2 dans ./backups/
 cargo run -- backup --port /dev/ttyUSB0
 
-# Pipeline complet : pré-checks -> backup -> patch custom vérifié SHA-256 -> flash + vérification -> contrôle post-reboot
+# Pipeline complet rigide : info -> bootloader -> backup -> update (si 1.17.77/1.18.10) -> patch custom -> info -> bootloader -> flash
 cargo run -- install-custom --port /dev/ttyUSB0
 
-# Flasher un firmware Intel HEX autorisé (liste blanche) sur la borne
+# Flasher un firmware Intel HEX autorisé (liste blanche ou backup .meta.json vérifié) sur la borne
 cargo run -- flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
 
-# Appliquer un patch embarqué en local sur un fichier .hex officiel
+# Appliquer un patch custom embarqué en local sur un fichier .hex officiel V01.19.02
 cargo run -- patch FirmwareBoardA-V01_19_02.hex patched_v00_11_90.hex
 
-# Mise à jour vers un firmware officiel via bdiff embarqué (bientôt disponible)
-cargo run -- update --port /dev/ttyUSB0
+# Mettre à jour en local un fichier .hex officiel (V01.17.77 ou V01.18.10 -> V01.19.02 via bsdiff embarqué)
+cargo run -- update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex
 ```
 
 ### Cross-compilation pour Raspberry Pi (`aarch64`)

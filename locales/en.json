@@ -1,7 +1,9 @@
 {
   "banner_title": "greenup-flash v{version} — Interactive Wizard",
-  "banner_embedded_patches": "Embedded patches:",
+  "banner_embedded_patches": "Embedded custom patches:",
   "banner_patch_line": "- {mcu}: V{src} -> V{tgt} ({count} segments)",
+  "banner_embedded_updates": "Embedded official updates (bsdiff):",
+  "banner_update_line": "- {mcu}: V{src} -> V{tgt}",
   "banner_safety_1": "SAFETY: Unplug ANY vehicle from the charging station",
   "banner_safety_2": "before reading or flashing firmware (State:A required).",
   "banner_avrdude_ok": "avrdude: OK (v{version})",
@@ -10,12 +12,12 @@
   "banner_avrdude_unknown": "avrdude: detected (unrecognized version)",
 
   "main_prompt": "What would you like to do? (↑/↓ arrows then Enter)",
-  "menu_install_custom": "Install custom firmware: reads station firmware, patches & flashes it (install-custom)",
+  "menu_install_custom": "Install custom firmware: reads firmware, updates if needed, patches & flashes station (install-custom)",
   "menu_info": "Diagnose station and check compatibility (info)",
   "menu_backup": "Backup current station firmware (backup)",
   "menu_flash": "Flash an authorized firmware to station (flash)",
-  "menu_patch": "Patch an official .hex file locally (patch)",
-  "menu_update": "Update to an official firmware (update) \u001b[2m[coming soon]\u001b[0m",
+  "menu_patch": "Patch an official V01.19.02 .hex file locally (patch)",
+  "menu_update": "Update an official .hex file (1.17.77 / 1.18.10 -> 1.19.02) locally (update)",
   "menu_language": "Language / Langue (current: English -> switch to Français)",
   "menu_quit": "Quit",
   "yes_label": "Yes",
@@ -28,16 +30,12 @@
   "install_custom_cancelled": "Custom firmware installation cancelled by user.",
   "flash_cancelled": "Flash cancelled by user.",
   "selection_cancelled": "Selection cancelled",
-  "update_not_implemented": "[!] Option 'update' is not yet implemented (will soon support official 1.17/1.18 -> 1.19.02 upgrades via embedded bdiff).",
 
   "backup_confirm": "Start Flash backup from '{port}' into ./{dir}/?",
 
-  "install_custom_use_existing_hex": "Use an existing stock .hex file (required if the station is already patched)?",
-  "install_custom_select_source_hex": "Select the original stock .hex file",
   "install_custom_summary_title": "Summary before custom installation:",
   "install_custom_summary_port": "  - Serial port  : {port}",
-  "install_custom_summary_source_file": "  - Source .hex  : {path}",
-  "install_custom_summary_source_dump": "  - Source .hex  : Automatic dump from station (+ timestamped backup)",
+  "install_custom_summary_pipeline": "  - Pipeline     : info -> backup -> update (if 1.17.77/1.18.10) -> patch -> info -> flash",
   "install_custom_summary_checks": "  - Safety checks: State:A required + dual SHA-256 + avrdude verification",
   "install_custom_confirm": "WARNING: Custom firmware writing is about to start. Vehicle unplugged, do you really want to continue?",
 
@@ -47,8 +45,11 @@
   "flash_summary_port": "  - Serial port  : {port}",
   "flash_confirm": "WARNING: Flash memory writing is about to start. Vehicle unplugged, confirm you want to continue?",
 
-  "patch_select_hex": "Select the official .hex file to patch",
+  "patch_select_hex": "Select the official V01.19.02 .hex file to patch",
   "patch_output_prompt": "Output path for the patched .hex file",
+
+  "update_select_hex": "Select the source official .hex file (V01.17.77 or V01.18.10)",
+  "update_output_prompt": "Output path for the updated V01.19.02 .hex file",
 
   "port_prompt": "Select the station serial port",
   "port_prompt_none": "No serial port detected — what would you like to do?",
