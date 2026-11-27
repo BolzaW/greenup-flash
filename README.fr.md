@@ -34,12 +34,11 @@
 
 ---
 
-## 🛠️ Prérequis & Environnement de dev
+## 🛠️ Prérequis & Compilation depuis les sources
 
-- **Environnement de développement (Windows) :** Le build, les tests et la cross-compilation sont exécutés sous **WSL (Ubuntu)** — comme pour `greenup-link` — via `wsl -e bash -lc 'cargo ...'` (toolchain Rust, `avrdude` et `aarch64-linux-gnu-gcc` déjà installés côté WSL).
 - **Rust** (édition 2024, `rustc >= 1.85`)
 - **`avrdude` >= 6.3** dans le `PATH` (ou fourni via `--avrdude-path`, ou placé à côté de l'exécutable sous Windows)
-- Le dépôt frère [`greenup-link`](https://github.com/BolzaW/greenup-link) cloné au même niveau (`../greenup-link`) pour les crates `greenup-protocol` et `greenup-driver`
+- Les crates protocolaires (`greenup-protocol`, `greenup-driver`) sont récupérées automatiquement par Cargo depuis [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.0.0`).
 
 ---
 
@@ -75,7 +74,7 @@ cargo run -- update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex
 ### Cross-compilation pour Raspberry Pi (`aarch64`)
 
 ```bash
-wsl -e bash -lc 'cargo build --release --target aarch64-unknown-linux-gnu'
+cargo build --release --target aarch64-unknown-linux-gnu
 ```
 
 ---
@@ -86,22 +85,24 @@ wsl -e bash -lc 'cargo build --release --target aarch64-unknown-linux-gnu'
 greenup-flash/
 ├── .cargo/config.toml        # Configuration cross-compilation (aarch64, etc.)
 ├── locales/                  # Fichiers de traduction FR / EN embarqués (locales/fr.json, locales/en.json)
-├── patches/                  # Manifestes JSON de patchs différentiels embarqués via include_str!
-├── backups/                  # Sauvegardes locales horodatées (.hex, ignorées par Git)
+├── patches/                  # Patchs custom JSON et deltas officiels bsdiff embarqués
+├── backups/                  # Sauvegardes locales horodatées (.hex + .meta.json, ignorées par Git)
 ├── src/
 │   ├── main.rs               # Point d'entrée
 │   ├── cli.rs                # Définition des arguments et sous-commandes (clap)
 │   ├── wizard.rs             # Assistant interactif guidé à choix multiples (dialoguer)
 │   ├── i18n.rs               # Support bilingue FR / EN
 │   ├── patch.rs              # Chargement, application et double vérification SHA-256
-│   ├── whitelist.rs          # Liste blanche SHA-256 des firmwares officiels pour restore
+│   ├── bsdiff_update.rs      # Moteur BSDIFF40 en Rust pur (V01.17.77 / V01.18.10 -> V01.19.02)
+│   ├── whitelist.rs          # Liste blanche SHA-256 des firmwares officiels
+│   ├── firmware_trust.rs     # Confiance à 3 niveaux, reçus .meta.json et contrôles AVR/Legrand
 │   ├── intel_hex.rs          # Décodeur/encodeur Intel HEX (> 64 Ko pour ATmega2560)
 │   ├── avrdude.rs            # Détection, contrôle version >= 6.3 et invocation d'avrdude
 │   ├── auth.rs               # Calcul du jeton de session bootloader (CRC-16 d'identification)
+│   ├── bootloader_debug.rs   # Menu de diagnostic bootloader STK500v2 (--debug)
 │   ├── serial_client.rs      # Client série synchrone + détection de conflit Linux /proc/<pid>/fd
-│   └── commands/             # Implémentation des sous-commandes (info, backup, flash, restore, patch-only)
-├── Cargo.toml
-└── PLAN_GREENUP_FLASHER_V1.md
+│   └── commands/             # Implémentation des sous-commandes (info, backup, install-custom, flash, patch, update)
+└── Cargo.toml
 ```
 
 ---

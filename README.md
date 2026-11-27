@@ -34,12 +34,11 @@
 
 ---
 
-## 🛠️ Prerequisites & Dev Environment
+## 🛠️ Prerequisites & Build from Source
 
-- **Development environment (Windows):** Building, testing, and cross-compilation are run inside **WSL (Ubuntu)** — matching `greenup-link` — via `wsl -e bash -lc 'cargo ...'` (where Rust, `avrdude`, and `aarch64-linux-gnu-gcc` are installed).
 - **Rust** (2024 edition, `rustc >= 1.85`)
 - **`avrdude` >= 6.3** in `PATH` (or passed via `--avrdude-path`, or placed alongside the executable on Windows)
-- Sibling repository [`greenup-link`](https://github.com/BolzaW/greenup-link) cloned next to this repo (`../greenup-link`) for `greenup-protocol` and `greenup-driver` crates
+- Core protocol & driver crates (`greenup-protocol`, `greenup-driver`) are fetched automatically by Cargo from [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.0.0`).
 
 ---
 
@@ -75,7 +74,7 @@ cargo run -- update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex
 ### Cross-compiling for Raspberry Pi (`aarch64`)
 
 ```bash
-wsl -e bash -lc 'cargo build --release --target aarch64-unknown-linux-gnu'
+cargo build --release --target aarch64-unknown-linux-gnu
 ```
 
 ---
@@ -86,22 +85,24 @@ wsl -e bash -lc 'cargo build --release --target aarch64-unknown-linux-gnu'
 greenup-flash/
 ├── .cargo/config.toml        # Cross-compilation linker configuration (aarch64, etc.)
 ├── locales/                  # Embedded EN / FR translation files (locales/en.json, locales/fr.json)
-├── patches/                  # Differential JSON patch manifests embedded via include_str!
-├── backups/                  # Local timestamped Flash backups (.hex, git-ignored)
+├── patches/                  # Embedded custom JSON patches & official bsdiff deltas
+├── backups/                  # Local timestamped Flash backups (.hex + .meta.json, git-ignored)
 ├── src/
 │   ├── main.rs               # Entry point
 │   ├── cli.rs                # CLI arguments & subcommands (clap)
 │   ├── wizard.rs             # Guided multi-choice interactive wizard (dialoguer)
 │   ├── i18n.rs               # Bilingual EN / FR support
 │   ├── patch.rs              # Manifest loading, memory patching & dual SHA-256 verification
-│   ├── whitelist.rs          # Official Legrand firmware SHA-256 whitelist for restore
+│   ├── bsdiff_update.rs      # Pure-Rust BSDIFF40 updater (V01.17.77 / V01.18.10 -> V01.19.02)
+│   ├── whitelist.rs          # Official Legrand firmware SHA-256 whitelist
+│   ├── firmware_trust.rs     # 3-level trust model, .meta.json receipts & AVR/Legrand sanity checks
 │   ├── intel_hex.rs          # Intel HEX decoder/encoder (> 64 KB for ATmega2560)
 │   ├── avrdude.rs            # avrdude detection, >= 6.3 version check, and execution
 │   ├── auth.rs               # Bootloader session token calculation (CRC-16 hardware ID)
+│   ├── bootloader_debug.rs   # STK500v2 bootloader diagnostic menu (--debug)
 │   ├── serial_client.rs      # Synchronous serial client + Linux /proc/<pid>/fd conflict check
-│   └── commands/             # Subcommand implementations (info, backup, flash, restore, patch-only)
-├── Cargo.toml
-└── PLAN_GREENUP_FLASHER_V1.md
+│   └── commands/             # Subcommand implementations (info, backup, install-custom, flash, patch, update)
+└── Cargo.toml
 ```
 
 ---
