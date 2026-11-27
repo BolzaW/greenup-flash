@@ -292,11 +292,7 @@ fn wizard_flash(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
     run_flash(&firmware_hex, Some(&port), None, false)
 }
 
-fn wizard_patch(
-    theme: &ColorfulTheme,
-    manifests: &[PatchManifest],
-    msg: &Messages,
-) -> Result<()> {
+fn wizard_patch(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messages) -> Result<()> {
     let Some(input_hex) = prompt_hex_file(theme, &msg.patch_select_hex, msg)? else {
         return Ok(());
     };

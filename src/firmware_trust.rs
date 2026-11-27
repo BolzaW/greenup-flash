@@ -14,8 +14,7 @@ pub const MIN_FIRMWARE_APP_SIZE: usize = 80_000;
 
 /// Chaînes vitales du protocole UART/bootloader devant impérativement exister dans le binaire
 /// pour garantir que la borne reste joignable et récupérable après flash.
-const REQUIRED_LEGRAND_MARKERS: &[&[u8]] =
-    &[b"UpdateCodeOK", b"RaspberryPiModeOK", b"State:"];
+const REQUIRED_LEGRAND_MARKERS: &[&[u8]] = &[b"UpdateCodeOK", b"RaspberryPiModeOK", b"State:"];
 
 /// Reçu cryptographique généré à côté d'un backup `.hex` pour prouver son intégrité et sa provenance.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

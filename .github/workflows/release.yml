@@ -1,0 +1,266 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release Tag (leave empty to auto-detect from Cargo.toml)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+env:
+  AVRDUDE_VERSION: v8.3
+
+jobs:
+  build_linux:
+    name: Build ${{ matrix.target_name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            target_name: linux-x86_64
+            mode: native
+            artifact_suffix: linux-x86_64
+          - target: aarch64-unknown-linux-gnu
+            target_name: linux-aarch64
+            mode: aarch64_gcc
+            artifact_suffix: linux-aarch64
+          - target: armv7-unknown-linux-gnueabihf
+            target_name: linux-armv7-legacy
+            mode: zig
+            zig_target: armv7-unknown-linux-gnueabihf.2.24
+            artifact_suffix: linux-armv7-legacy
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Extract Version
+        run: |
+          if [ -n "${{ github.event.inputs.tag_name }}" ]; then
+            VERSION="${{ github.event.inputs.tag_name }}"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/}"
+          else
+            CARGO_VER=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
+            VERSION="v${CARGO_VER}"
+          fi
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-${{ matrix.target }}-
+
+      - name: Setup AArch64 Cross-Linker
+        if: ${{ matrix.mode == 'aarch64_gcc' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: Setup Python & Zig (ARMv7 legacy glibc 2.24)
+        if: ${{ matrix.mode == 'zig' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install Zig & cargo-zigbuild
+        if: ${{ matrix.mode == 'zig' }}
+        run: |
+          pip install ziglang
+          cargo install cargo-zigbuild
+
+      - name: Build Binary (Native / AArch64)
+        if: ${{ matrix.mode != 'zig' }}
+        run: |
+          cargo build --release --target ${{ matrix.target }}
+          if [ "${{ matrix.mode }}" = "aarch64_gcc" ]; then
+            aarch64-linux-gnu-strip "target/${{ matrix.target }}/release/greenup-flash" || true
+          else
+            strip "target/${{ matrix.target }}/release/greenup-flash" || true
+          fi
+
+      - name: Build Binary (Zigbuild ARMv7 glibc 2.24)
+        if: ${{ matrix.mode == 'zig' }}
+        run: |
+          cargo zigbuild --release --target ${{ matrix.zig_target }}
+          strip "target/${{ matrix.target }}/release/greenup-flash" || true
+
+      - name: Package Release Assets
+        run: |
+          BIN_PATH="target/${{ matrix.target }}/release/greenup-flash"
+          chmod +x "$BIN_PATH"
+
+          PKG_DIR="pkg_${{ matrix.artifact_suffix }}"
+          mkdir -p "$PKG_DIR"
+          cp "$BIN_PATH" "$PKG_DIR/greenup-flash"
+          cp README.md README.fr.md LICENSE "$PKG_DIR/"
+
+          ZIP_NAME="greenup-flash-${{ env.VERSION }}-${{ matrix.artifact_suffix }}.zip"
+          (cd "$PKG_DIR" && zip -r "../$ZIP_NAME" .)
+
+          mkdir -p dist
+          mv "$ZIP_NAME" dist/
+          cp "$BIN_PATH" "dist/greenup-flash-${{ env.VERSION }}-${{ matrix.artifact_suffix }}"
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: assets-${{ matrix.artifact_suffix }}
+          path: dist/*
+          if-no-files-found: error
+
+  build_windows:
+    name: Build ${{ matrix.target_name }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            target_name: windows-x64
+            avrdude_arch: x64
+            artifact_suffix: windows-x64
+          - target: i686-pc-windows-msvc
+            target_name: windows-x86
+            avrdude_arch: x86
+            artifact_suffix: windows-x86
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Extract Version
+        shell: pwsh
+        run: |
+          if ("${{ github.event.inputs.tag_name }}" -ne "") {
+            $version = "${{ github.event.inputs.tag_name }}"
+          } elseif ("${{ github.ref }}" -like "refs/tags/*") {
+            $version = "${{ github.ref }}".Substring(10)
+          } else {
+            $cargoVer = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+            $version = "v$cargoVer"
+          }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-${{ matrix.target }}-
+
+      - name: Build Windows Binary
+        shell: pwsh
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Download & Bundle avrdude (${{ env.AVRDUDE_VERSION }})
+        shell: pwsh
+        run: |
+          $pkgDir = "pkg_${{ matrix.artifact_suffix }}"
+          New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
+
+          Copy-Item "target\${{ matrix.target }}\release\greenup-flash.exe" "$pkgDir\greenup-flash.exe"
+          Copy-Item "README.md", "README.fr.md", "LICENSE" "$pkgDir\"
+
+          $avrZip = "avrdude-${{ matrix.avrdude_arch }}.zip"
+          $avrUrl = "https://github.com/avrdudes/avrdude/releases/download/${{ env.AVRDUDE_VERSION }}/avrdude-${{ env.AVRDUDE_VERSION }}-windows-${{ matrix.avrdude_arch }}.zip"
+          Invoke-WebRequest -Uri $avrUrl -OutFile $avrZip
+
+          $avrTmp = "avrdude_tmp_${{ matrix.artifact_suffix }}"
+          Expand-Archive -Path $avrZip -DestinationPath $avrTmp -Force
+
+          # Copy avrdude.exe, avrdude.conf, any runtime DLLs, and GPL license files if present
+          Get-ChildItem -Path $avrTmp -Recurse -File | Where-Object {
+            $_.Name -in @("avrdude.exe", "avrdude.conf") -or
+            $_.Extension -eq ".dll" -or
+            $_.Name -match "^(COPYING|LICENSE)"
+          } | ForEach-Object {
+            $destName = if ($_.Name -match "^(COPYING|LICENSE)") { "LICENSE.avrdude.txt" } else { $_.Name }
+            Copy-Item $_.FullName -Destination (Join-Path $pkgDir $destName) -Force
+          }
+
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          $zipName = "greenup-flash-${{ env.VERSION }}-${{ matrix.artifact_suffix }}.zip"
+          Compress-Archive -Path "$pkgDir\*" -DestinationPath "dist\$zipName" -Force
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: assets-${{ matrix.artifact_suffix }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [build_linux, build_windows]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Extract Tag / Version
+        run: |
+          if [ -n "${{ github.event.inputs.tag_name }}" ]; then
+            TAG_NAME="${{ github.event.inputs.tag_name }}"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+          else
+            CARGO_VER=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
+            TAG_NAME="v${CARGO_VER}"
+          fi
+          echo "TAG_NAME=$TAG_NAME" >> $GITHUB_ENV
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: Generate Checksums (SHA256)
+        run: |
+          cd release_assets
+          sha256sum greenup-flash* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          name: Release ${{ env.TAG_NAME }}
+          files: release_assets/*
+          generate_release_notes: true
+          draft: false
+          prerelease: false

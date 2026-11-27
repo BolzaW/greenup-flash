@@ -140,11 +140,7 @@ pub fn run_update(input_hex: &Path, output_hex: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn run_patch(
-    input_hex: &Path,
-    output_hex: &Path,
-    manifests: &[PatchManifest],
-) -> Result<()> {
+pub fn run_patch(input_hex: &Path, output_hex: &Path, manifests: &[PatchManifest]) -> Result<()> {
     println!("[*] Lecture du firmware source : {}", input_hex.display());
     let source_bytes = read_intel_hex_file(input_hex)?;
     println!(
@@ -326,10 +322,7 @@ pub fn run_install_custom(
                 .bold()
             );
             println!();
-            let idx = Select::new()
-                .items(&["Non", "Oui"])
-                .default(0)
-                .interact()?;
+            let idx = Select::new().items(&["Non", "Oui"]).default(0).interact()?;
             let dump_anyway = idx == 1;
             if !dump_anyway {
                 drop(session);
@@ -359,10 +352,7 @@ pub fn run_install_custom(
     } else {
         &current_ver_compact
     });
-    println!(
-        "[*] Lecture Flash vers {} ...",
-        backup_path.display()
-    );
+    println!("[*] Lecture Flash vers {} ...", backup_path.display());
     avrdude.read_flash(&target_port, &backup_path)?;
     let raw_bytes = read_intel_hex_file(&backup_path)?;
     let bytes = strip_bootloader_and_trim_ff(&raw_bytes).to_vec();
@@ -454,9 +444,7 @@ pub fn run_install_custom(
 
     // Étape 5/6 — Info post-reboot, armement bootloader & écriture Flash via avrdude
     let write_result = (|| -> Result<()> {
-        println!(
-            "[*] Étape 5/6 — Attente du redémarrage, contrôle info et armement bootloader..."
-        );
+        println!("[*] Étape 5/6 — Attente du redémarrage, contrôle info et armement bootloader...");
         let mut session = wait_for_board_ready(&target_port, Duration::from_secs(12))?;
         let pre_write_info = session.probe_board_info()?;
         ensure_idle_state_a(&pre_write_info)?;
@@ -786,7 +774,9 @@ fn print_board_info(info: &BoardInfo, manifests: &[PatchManifest]) {
             } else if manifests.iter().any(|m| m.target_version == compact) {
                 println!("[+] Cette borne exécute déjà le firmware custom {sw_display} !");
             } else {
-                println!("[!] Aucun patch ni mise à jour embarqué pour la version détectée ({sw_display}).");
+                println!(
+                    "[!] Aucun patch ni mise à jour embarqué pour la version détectée ({sw_display})."
+                );
             }
         }
         None => {

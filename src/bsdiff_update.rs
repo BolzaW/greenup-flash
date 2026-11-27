@@ -13,8 +13,7 @@ const BSDIFF_011810_TO_011902: &[u8] =
     include_bytes!("../patches/patch_v01_18_10_to_v01_19_02.bsdiff");
 
 const V01_19_02_SIZE: usize = 147_602;
-const V01_19_02_SHA256: &str =
-    "830209a58f51c6e92db305cf4c8b3eb00d0e155b3d95c208623a29b8e62d65bd";
+const V01_19_02_SHA256: &str = "830209a58f51c6e92db305cf4c8b3eb00d0e155b3d95c208623a29b8e62d65bd";
 
 /// Définition d'un patch officiel `bsdiff` embarqué permettant de mettre à jour une version
 /// officielle Legrand antérieure vers `V01.19.02` avec double vérification SHA-256.
@@ -283,7 +282,9 @@ mod tests {
                 let updater = OfficialUpdatePatch::find_matching_source(&raw)
                     .expect("official updater should match local hex");
                 assert_eq!(updater.source_version, expected_ver);
-                let updated = updater.apply(&raw).expect("bsdiff update must produce exact V01.19.02");
+                let updated = updater
+                    .apply(&raw)
+                    .expect("bsdiff update must produce exact V01.19.02");
                 assert_eq!(updated.len(), V01_19_02_SIZE);
                 assert_eq!(sha256_hex(&updated), V01_19_02_SHA256);
             }
