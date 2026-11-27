@@ -24,8 +24,9 @@ pub struct BackupMetadata {
     pub created_at: String,
     pub serial_number: String,
     pub hardware_version: Option<String>,
-    pub software_version: Option<String>,
     pub reference: Option<String>,
+    pub week_year_production: Option<String>,
+    pub software_version: Option<String>,
     pub size: usize,
     pub sha256: String,
 }
@@ -64,8 +65,9 @@ pub fn write_backup_metadata(
         created_at: Local::now().to_rfc3339(),
         serial_number: serial.to_string(),
         hardware_version: info.hardware_version.clone(),
-        software_version: info.software_version.clone(),
         reference: info.reference.clone(),
+        week_year_production: info.week_year_production.clone(),
+        software_version: info.software_version.clone(),
         size: trimmed_binary.len(),
         sha256: sha256_hex(trimmed_binary),
     };
@@ -219,29 +221,15 @@ pub fn resolve_trust_with_board<'a>(
     let trimmed_sha = sha256_hex(trimmed);
 
     if let Some(meta) = verified_meta {
-        let connected_sn = board_info
-            .serial_number
-            .as_deref()
-            .map(str::trim)
-            .unwrap_or("<inconnu>");
-
-        if meta.serial_number.trim() == connected_sn {
-            return Ok(FirmwareTrust::Level2VerifiedBackup(meta));
+        match check_board_hardware_match(&meta, board_info) {
+            Ok(()) => return Ok(FirmwareTrust::Level2VerifiedBackup(meta)),
+            Err(mismatch_msg) => {
+                if !allow_unverified {
+                    bail!("{mismatch_msg}");
+                }
+                eprintln!("[!] {mismatch_msg} — passage en Niveau 3 (--allow-unverified).");
+            }
         }
-
-        if !allow_unverified {
-            bail!(
-                "Fichier refusé (Niveau 2) : ce backup appartient à une autre borne (SN du backup : '{}', borne connectée : '{}').\n\
-                 Utilisez --allow-unverified en CLI (Niveau 3) si vous assumez ce flash sur une autre borne.",
-                meta.serial_number,
-                connected_sn
-            );
-        }
-
-        eprintln!(
-            "[!] Numéro de série différent (backup '{}' != borne '{}'), passage en Niveau 3 (--allow-unverified).",
-            meta.serial_number, connected_sn
-        );
     }
 
     if allow_unverified {
@@ -252,6 +240,54 @@ pub fn resolve_trust_with_board<'a>(
     }
 
     bail!("Fichier non approuvé par les niveaux de confiance 1 et 2.")
+}
+
+fn check_board_hardware_match(meta: &BackupMetadata, board: &BoardInfo) -> Result<()> {
+    let connected_sn = board
+        .serial_number
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("<inconnu>");
+
+    if meta.serial_number.trim() != connected_sn {
+        bail!(
+            "Fichier refusé (Niveau 2) : ce backup appartient à une autre borne (SN du backup : '{}', borne connectée : '{}').\n\
+             Utilisez --allow-unverified en CLI (Niveau 3) si vous assumez ce flash sur une autre borne.",
+            meta.serial_number,
+            connected_sn
+        );
+    }
+
+    let hw_checks = [
+        (
+            "HardwareVersion",
+            meta.hardware_version.as_deref(),
+            board.hardware_version.as_deref(),
+        ),
+        (
+            "Reference",
+            meta.reference.as_deref(),
+            board.reference.as_deref(),
+        ),
+        (
+            "WeekYearProduction",
+            meta.week_year_production.as_deref(),
+            board.week_year_production.as_deref(),
+        ),
+    ];
+
+    for (field, expected, actual) in hw_checks {
+        if let (Some(exp), Some(act)) = (expected, actual)
+            && exp.trim() != act.trim()
+        {
+            bail!(
+                "Fichier refusé (Niveau 2) : identité matérielle '{field}' différente (backup : '{exp}', borne : '{act}').\n\
+                 Utilisez --allow-unverified en CLI (Niveau 3) si vous assumez ce flash."
+            );
+        }
+    }
+
+    Ok(())
 }
 
 fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
@@ -343,6 +379,14 @@ mod tests {
         // Same board -> Level 2
         let trust = resolve_trust_with_board(&fw, Some(loaded.clone()), &board, false).unwrap();
         assert!(matches!(trust, FirmwareTrust::Level2VerifiedBackup(_)));
+        assert_eq!(loaded.week_year_production.as_deref(), Some("4222"));
+
+        // Different hardware field (e.g. WeekYearProduction) -> rejected without --allow-unverified
+        let mut diff_hw_board = make_board("SN123456");
+        diff_hw_board.week_year_production = Some("0123".to_string());
+        assert!(
+            resolve_trust_with_board(&fw, Some(loaded.clone()), &diff_hw_board, false).is_err()
+        );
 
         // Different board without --allow-unverified -> rejected
         let other_board = make_board("SN999999");
