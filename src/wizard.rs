@@ -145,9 +145,9 @@ fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
     println!("==============================================================");
     for (bolt, right) in bolt_lines.iter().zip(right_lines.iter()) {
         if right.is_empty() {
-            println!("  {}", style(bolt).color256(39).bold());
+            println!("  {}", style(bolt).cyan().bold());
         } else {
-            println!("  {}  {}", style(bolt).color256(39).bold(), right);
+            println!("  {}  {}", style(bolt).cyan().bold(), right);
         }
     }
     println!("==============================================================");
