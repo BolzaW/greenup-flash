@@ -301,6 +301,13 @@ impl SerialSession {
         })
     }
 
+    /// Envoie une séquence d'octets bruts sur le port série avec flush immédiat.
+    pub fn send_bytes(&mut self, bytes: &[u8]) -> Result<()> {
+        self.port.write_all(bytes)?;
+        self.port.flush()?;
+        Ok(())
+    }
+
     /// Envoie `UpdateAuth:<code>`, attend `UpdateCodeOK`, puis envoie `0x1B` (ESC)
     /// pour déclencher immédiatement le basculement watchdog vers le bootloader STK500v2.
     pub fn arm_bootloader(&mut self, auth_code: &str) -> Result<()> {

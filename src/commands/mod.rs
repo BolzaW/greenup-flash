@@ -343,9 +343,7 @@ pub fn run_install_custom(
 
     // Étape 2/6 — Bootloader & lecture Flash (sauvegarde + reçu .meta.json)
     println!("[*] Étape 2/6 — Armement du bootloader pour sauvegarde préalable...");
-    session.arm_bootloader(&auth_code)?;
-    drop(session);
-    wait_for_bootloader_boot(Duration::from_secs(9));
+    arm_and_prepare_bootloader(session, &auth_code)?;
 
     let backup_path = build_timestamped_backup_path(if current_ver_compact.is_empty() {
         "unknown"
@@ -449,9 +447,7 @@ pub fn run_install_custom(
         let pre_write_info = session.probe_board_info()?;
         ensure_idle_state_a(&pre_write_info)?;
         let write_auth = compute_update_auth(&pre_write_info.to_auth_identity()?)?;
-        session.arm_bootloader(&write_auth)?;
-        drop(session);
-        wait_for_bootloader_boot(Duration::from_secs(9));
+        arm_and_prepare_bootloader(session, &write_auth)?;
 
         println!("[*] Écriture et vérification Flash via avrdude...");
         avrdude.write_flash(&target_port, &temp_hex_path)?;
@@ -558,10 +554,7 @@ pub fn run_flash(
     let identity = info.to_auth_identity()?;
     let auth_code = compute_update_auth(&identity)?;
     println!("[*] Envoi de UpdateAuth:... pour armer le bootloader...");
-    session.arm_bootloader(&auth_code)?;
-    println!("[+] Bootloader armé (UpdateCodeOK). Libération du port série...");
-    drop(session);
-    wait_for_bootloader_boot(Duration::from_secs(9));
+    arm_and_prepare_bootloader(session, &auth_code)?;
 
     println!("[*] Écriture et vérification Flash via avrdude...");
     avrdude.write_flash(&target_port, firmware_hex)?;
@@ -589,12 +582,21 @@ fn probe_and_arm_bootloader(target_port: &str) -> Result<BoardInfo> {
     let identity = info.to_auth_identity()?;
     let auth_code = compute_update_auth(&identity)?;
     println!("[*] Envoi de UpdateAuth:... pour armer le bootloader...");
-    session.arm_bootloader(&auth_code)?;
-    println!("[+] Bootloader armé (UpdateCodeOK). Libération du port série...");
-    drop(session);
-    wait_for_bootloader_boot(Duration::from_secs(9));
+    arm_and_prepare_bootloader(session, &auth_code)?;
 
     Ok(info)
+}
+
+/// Arme le bootloader (`UpdateCodeOK` + `0x1B`), attend 10 s (marge WDT ATmega2560 à 5 V),
+/// envoie `0x00` + 50 ms pour synchroniser le bootloader STK500v2, puis libère le port série.
+fn arm_and_prepare_bootloader(mut session: SerialSession, auth_code: &str) -> Result<()> {
+    session.arm_bootloader(auth_code)?;
+    println!("[+] Bootloader armé (UpdateCodeOK). Attente du basculement...");
+    wait_for_bootloader_boot(Duration::from_secs(10));
+    session.send_bytes(&[0x00])?;
+    std::thread::sleep(Duration::from_millis(50));
+    drop(session);
+    Ok(())
 }
 
 fn wait_for_bootloader_boot(total: Duration) {
