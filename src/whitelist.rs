@@ -45,6 +45,11 @@ pub const OFFICIAL_FIRMWARE_WHITELIST: &[OfficialFirmwareEntry] = &[
         size: 147_602,
         sha256: "830209a58f51c6e92db305cf4c8b3eb00d0e155b3d95c208623a29b8e62d65bd",
     },
+    OfficialFirmwareEntry {
+        version: "V00.11.90 (custom)",
+        size: 152_654,
+        sha256: "03cafa3a5f2fb05f1997f8afc49525f0c010f6e2c4163e18538b3323b3c43941",
+    },
 ];
 
 /// Vérifie qu'un binaire décodé correspond exactement à un firmware officiel de la liste blanche
@@ -61,7 +66,7 @@ mod tests {
 
     #[test]
     fn whitelist_has_valid_64_hex_sha256_entries() {
-        assert_eq!(OFFICIAL_FIRMWARE_WHITELIST.len(), 7);
+        assert_eq!(OFFICIAL_FIRMWARE_WHITELIST.len(), 8);
         for entry in OFFICIAL_FIRMWARE_WHITELIST {
             assert_eq!(entry.sha256.len(), 64);
             assert!(entry.sha256.chars().all(|c| c.is_ascii_hexdigit()));
