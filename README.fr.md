@@ -39,9 +39,9 @@
 Il est légitime de ne pas vouloir flasher des octets opaques sur une borne 230 V / 32 A. L'intégralité du patch custom est documentée et vérifiable indépendamment :
 
 - **97,43 % intact :** Sur les `147 602` octets du firmware officiel `V01.19.02`, **`143 815` octets restent 100 % identiques** — incluant toutes les protections électriques (machine d'état CP/PP IEC 61851-1, pilotage contacteur, détections surintensité/terre, sondes thermiques, watchdog et bootloader STK500v2 `>= 0x3E000`).
-- **Présentation des fonctionnalités (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/FEATURES.md`](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (guide fonctionnel : `About?`, `TICInf?`, `TICMode:0..4`, consigne `0,1 A` et correctif TIC Standard).
+- **Présentation des fonctionnalités (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/FEATURES.md`](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (guide fonctionnel : `About?`, `TICInfo?`, `TICMode:0..4`, consigne `0,1 A` et correctif TIC Standard).
 - **Fiche d'audit complète (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/AUDIT.md`](docs/patches/v01_19_02_to_v00_11_90/AUDIT.md) (empreintes SHA-256, zones intactes, flags `avr-gcc` et commandes `avr-objdump` pour vérifier soi-même).
-- **Cartographie des hooks (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md`](docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md) (les 98 segments du JSON expliqués un par un).
+- **Cartographie des hooks (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md`](docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md) (les 97 segments du JSON expliqués un par un).
 - **Code source C++ exact :** [`tic_patch.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/tic_patch.cpp), [`custom_commands.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_commands.cpp), [`custom_state.h`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_state.h).
 
 ---

@@ -264,7 +264,7 @@ void reset_tic_telemetry_data(void) {
 }
 
 // Far-PROGMEM string literals (.progmem.custom, > 64 KB Flash)
-CUSTOM_STR(S_TICINF_PFX, "TICInf:");
+CUSTOM_STR(S_TICINF_PFX, "TICInfo:");
 CUSTOM_STR(S_AUCUN,      "AUCUN");
 CUSTOM_STR(S_STD,        "STANDARD");
 CUSTOM_STR(S_HIST,       "HISTORIQUE");
@@ -303,7 +303,7 @@ CUSTOM_STR(S_CRLF,       "\r\n");
 CUSTOM_STR(S_ABOUT_RESP, "About:Custom FW patch V00.11.90 (based on official V01.19.02) | Author: BolzaW | https://github.com/BolzaW/greenup-flash\r\n");
 CUSTOM_STR(S_DEFAULT,    "Default:");
 
-CUSTOM_STR(CMD_TICINF,   "TICInf?");
+CUSTOM_STR(CMD_TICINF,   "TICInfo?");
 CUSTOM_STR(CMD_ABOUT,    "About?");
 CUSTOM_STR(CMD_TICMODE_Q,"TICMode?");
 CUSTOM_STR(CMD_TICMODE_S,"TICMode:");
@@ -835,11 +835,7 @@ extern "C" CUSTOM_CODE
 uint16_t custom_refresh_10s(void) {
     uint8_t mode = get_tic_mode();
     apply_tic_mode_effects(mode);
-    uint16_t pwm = custom_calc_setpoint_and_pwm();
-    if (G_TIC_ENABLED != 0 && mode != TIC_MODE_DISABLED) {
-        print_tic_telemetry();
-    }
-    return pwm;
+    return custom_calc_setpoint_and_pwm();
 }
 
 extern "C" CUSTOM_CODE

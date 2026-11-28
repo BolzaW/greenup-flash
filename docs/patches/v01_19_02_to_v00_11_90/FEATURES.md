@@ -23,36 +23,35 @@ Adds a simple identification query so users and external controllers (such as `g
 
 ---
 
-## 2. Smart-Meter Linky TIC Telemetry (`TICInf?`)
+## 2. Smart-Meter Linky TIC Telemetry (`TICInfo?`)
 
 ### What it does
 If your station is wired to a French Enedis Linky smart meter's **TIC** terminals (`I1`/`I2`), the stock firmware only uses that signal internally for load shedding and off-peak gating—without exposing the underlying meter readings to the supervisor.
 
-`V00.11.90` exposes the full decoded smart-meter telemetry over `Serial1`, effectively turning your charging station into a wired Linky energy meter for home automation and solar-surplus management.
+`V00.11.90` exposes the full decoded smart-meter telemetry on demand over `Serial1`, effectively turning your charging station into a wired Linky energy meter for home automation and solar-surplus management without adding unsolicited serial traffic.
 
 ### Usage
-- **On-demand query:** send `TICInf?`
-- **Automatic stream:** when TIC is enabled on the station and `TICMode` is not `0`, the station also publishes a `TICInf:` frame automatically every **10 seconds**.
+- **On-demand query:** send `TICInfo?`
 
 ### Response Formats
 Only fields actually received from the meter are included in the semicolon-separated key-value line:
 
 - **No TIC signal / TIC disabled (`TICMode:0`):**
   ```text
-  > TICInf?
-  < TICInf:AUCUN
+  > TICInfo?
+  < TICInfo:AUCUN
   ```
 - **Enedis Standard Mode (`9600 bps`):**
   ```text
-  > TICInf?
-  < TICInf:STANDARD;URMS1:234;IRMS1:12;PREF:9;SINSTS:2810;SINSTI:0;EAST:14582310;EAIT:421050;EASF01:9120400;EASF02:5461910;NTARF:2;STGE:003A4401;LTARF:HEURE CREUSE
+  > TICInfo?
+  < TICInfo:STANDARD;URMS1:234;IRMS1:12;PREF:9;SINSTS:2810;SINSTI:0;EAST:14582310;EAIT:421050;EASF01:9120400;EASF02:5461910;NTARF:2;STGE:003A4401;LTARF:HEURE CREUSE
   ```
   *Supported fields:* per-phase voltages (`URMS1..3`), per-phase RMS currents (`IRMS1..3`), subscribed power (`PREF`), instantaneous import apparent power (`SINSTS` in single-phase or `SINSTS1..3` in three-phase), instantaneous solar export power (`SINSTI`), total import/export energy indexes in Wh (`EAST`, `EAIT`, `EASF01`, `EASF02`), active tariff index (`NTARF`), status register (`STGE`), and tariff label (`LTARF`).
 
 - **Enedis Historic Mode (`1200 bps`):**
   ```text
-  > TICInf?
-  < TICInf:HISTORIQUE;IINST:12;ISOUSC:45;PAPP:2760;HCHC:9120400;HCHP:5461910;PTEC:HC..
+  > TICInfo?
+  < TICInfo:HISTORIQUE;IINST:12;ISOUSC:45;PAPP:2760;HCHC:9120400;HCHP:5461910;PTEC:HC..
   ```
   *Supported fields:* per-phase currents (`IINST`, `IINST2`, `IINST3`), subscribed current (`ISOUSC`), apparent power (`PAPP`), energy indexes (`BASE`, `HCHC`, `HCHP`), overload warning (`ADPS`), Tempo next-day color (`DEMAIN`), and tariff period (`PTEC`).
 
@@ -65,7 +64,7 @@ On stock firmware, enabling the Linky TIC input couples two behaviors together: 
 
 `V00.11.90` introduces 5 selectable operating modes so you can choose exactly how the station reacts to the TIC signal:
 
-| Mode | Name | Dynamic Load Shedding | Off-Peak (`HC/HP`) Gating | `TICInf?` Telemetry | Typical Use Case |
+| Mode | Name | Dynamic Load Shedding | Off-Peak (`HC/HP`) Gating | `TICInfo?` Telemetry | Typical Use Case |
 | :---: | :--- | :---: | :---: | :---: | :--- |
 | **`0`** | **Disabled** | Off | Off | Off (`AUCUN`) | Completely ignore the wired TIC input. |
 | **`1`** | **Both** *(default)* | **On** | **On** | **On** | Stock-equivalent behavior with full telemetry added. |
