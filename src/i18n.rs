@@ -84,6 +84,8 @@ pub fn msg() -> &'static Messages {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Messages {
     pub banner_title: String,
+    pub banner_wizard_label: String,
+    pub banner_subtitle: String,
     pub banner_embedded_patches: String,
     pub banner_patch_line: String,
     pub banner_embedded_updates: String,

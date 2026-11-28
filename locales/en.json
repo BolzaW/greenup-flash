@@ -1,5 +1,7 @@
 {
   "banner_title": "greenup-flash v{version} — Interactive Wizard",
+  "banner_wizard_label": "Interactive Wizard",
+  "banner_subtitle": "Green'up Premium • Backup, Patch & Flash",
   "banner_embedded_patches": "Embedded custom patches:",
   "banner_patch_line": "- {mcu}: V{src} -> V{tgt} ({count} segments)",
   "banner_embedded_updates": "Embedded official updates (bsdiff):",

@@ -1,5 +1,7 @@
 {
   "banner_title": "greenup-flash v{version} — Assistant interactif",
+  "banner_wizard_label": "Assistant interactif",
+  "banner_subtitle": "Green'up Premium • Backup, Patch & Flash",
   "banner_embedded_patches": "Patchs custom embarqués :",
   "banner_patch_line": "- {mcu} : V{src} -> V{tgt} ({count} segments)",
   "banner_embedded_updates": "Mises à jour officielles embarquées (bsdiff) :",

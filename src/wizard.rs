@@ -125,11 +125,31 @@ fn make_theme() -> ColorfulTheme {
 }
 
 fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
-    let title = msg
-        .banner_title
-        .replace("{version}", env!("CARGO_PKG_VERSION"));
+    let bolt_lines = [
+        "     ▄▄█▀     ",
+        "   ▄██▀       ",
+        "  ███████▄    ",
+        "     ▄██▀     ",
+        "   ▄█▀        ",
+    ];
+    let right_lines = [
+        style(format!("greenup-flash v{}", env!("CARGO_PKG_VERSION")))
+            .bold()
+            .to_string(),
+        msg.banner_wizard_label.clone(),
+        "─────────────────────────────────────────".to_string(),
+        msg.banner_subtitle.clone(),
+        String::new(),
+    ];
+
     println!("==============================================================");
-    println!("  {title}");
+    for (bolt, right) in bolt_lines.iter().zip(right_lines.iter()) {
+        if right.is_empty() {
+            println!("  {}", style(bolt).cyan().bold());
+        } else {
+            println!("  {}  {}", style(bolt).cyan().bold(), right);
+        }
+    }
     println!("==============================================================");
     println!("  {}", msg.banner_embedded_patches);
     for m in manifests {
