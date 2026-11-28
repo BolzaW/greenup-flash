@@ -16,7 +16,7 @@ Adds a simple identification query so users and external controllers (such as `g
 ### Usage
 ```text
 > About?
-< About:Greenup-Heart Custom FW | Author: BolzaW | https://github.com/BolzaW/greenup-link
+< About:Custom FW patch V00.11.90 (based on official V01.19.02) | Author: BolzaW | https://github.com/BolzaW/greenup-flash
 ```
 
 *(Note: the standard `SoftwareVersion?` / `Ver?` query also reports `V00.11.90`.)*

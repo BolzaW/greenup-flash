@@ -15,8 +15,8 @@ No proprietary manufacturer binary code is distributed in `greenup-flash`. The p
 | **Source Size** | `147,602` bytes (`0x00000` – `0x24091`) |
 | **Source SHA-256** | `830209a58f51c6e92db305cf4c8b3eb00d0e155b3d95c208623a29b8e62d65bd` |
 | **Target Firmware** | Custom `V00.11.90` (`"001190"`) |
-| **Target Size** | `152,673` bytes (`0x00000` – `0x25460`) |
-| **Target SHA-256** | `949f972dbc5ef59a1430597d26a95633dafdf4aadd23beba1d441adf47ee5661` |
+| **Target Size** | `152,706` bytes (`0x00000` – `0x25481`) |
+| **Target SHA-256** | `ffbf8e484d7e9ee712df455d2e69cfb8e1c8d5658065ac9c671ddf410a2aba5b` |
 | **Patch Manifest** | [`patches/patch_v01_19_02_to_v00_11_90.json`](../../../patches/patch_v01_19_02_to_v00_11_90.json) (`98` differential segments) |
 
 ### Summary of Functional Changes in `V00.11.90`
@@ -60,7 +60,7 @@ All **98 segments** in `patches/patch_v01_19_02_to_v00_11_90.json` map into **11
 | `0x0ED9E` – `0x0EDAF` | 18 | `#94` (1) | 18 | **Hook #7:** Supervisor `X:` fallback (`CALL 0x24B74` + `JMP 0x0BF46` + NOPs) → `dispatch_custom_cmd()` |
 | `0x1BCA8` – `0x1BCAF` | 8 | `#95` (1) | 8 | **Hook #8:** State `'C'` `CC:` trace (`CALL 0x250FC` + `JMP 0x1BD1A`) → `custom_print_final_cc()` |
 | `0x237DC` – `0x237E1` | 6 | `#96`–`#97` (2) | 4 | **Version String (`.data` LMA):** Updates `"011902"` to `"001190"` (`V00.11.90`) |
-| `0x24092` – `0x25460` | 5,071 | `#98` (1) | 5,071 | **Appended `.custom_text`:** Custom handlers (`4,234` B), `libgcc` math (`160` B), and `.progmem.custom` strings (`677` B) |
+| `0x24092` – `0x25481` | 5,104 | `#98` (1) | 5,104 | **Appended `.custom_text`:** Custom handlers (`4,234` B), `libgcc` math (`160` B), and `.progmem.custom` strings (`710` B) |
 
 ---
 
@@ -84,7 +84,7 @@ greenup-flash patch v01_19_02.hex v00_11_90.hex
 ```
 Convert both images to flat binary (stripping `0xFF` padding if needed) or inspect `greenup-flash` output to confirm:
 * Input `V01.19.02` payload (`147,602` B) SHA-256: `830209a58f51c6e92db305cf4c8b3eb00d0e155b3d95c208623a29b8e62d65bd`
-* Output `V00.11.90` payload (`152,673` B) SHA-256: `949f972dbc5ef59a1430597d26a95633dafdf4aadd23beba1d441adf47ee5661`
+* Output `V00.11.90` payload (`152,706` B) SHA-256: `ffbf8e484d7e9ee712df455d2e69cfb8e1c8d5658065ac9c671ddf410a2aba5b`
 
 ### Step 2 — Disassemble the surgical hooks and custom code sections
 ```bash
@@ -98,9 +98,9 @@ avr-objdump -I ihex -m avr6 -D --start-address=0x09E10 --stop-address=0x0AD12 v0
 # Disassemble the appended custom code & libgcc helpers (0x24092..0x251BC)
 avr-objdump -I ihex -m avr6 -D --start-address=0x24092 --stop-address=0x251BC v00_11_90.hex > custom_text.asm
 
-# Inspect the read-only PROGMEM string table (0x251BC..0x25461)
+# Inspect the read-only PROGMEM string table (0x251BC..0x25482)
 avr-objcopy -I ihex -O binary --gap-fill 0xFF v00_11_90.hex v00_11_90.bin
-hexdump -C -s 0x251BC -n 677 v00_11_90.bin
+hexdump -C -s 0x251BC -n 710 v00_11_90.bin
 ```
 
 ### Step 3 — Reference Toolchain & Compiler Flags

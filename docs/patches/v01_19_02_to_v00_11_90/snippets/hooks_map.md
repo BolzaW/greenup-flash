@@ -18,7 +18,7 @@ This document maps all **98 differential segments** in [`patches/patch_v01_19_02
 | **Hook #7**<br>`X:` Command Fallback | `0x0ED9E` – `0x0EDAF` | 18 B | `#94`<br>(18 diff B) | `movw r24, r14`<br>`call 0x24b74`<br>`jmp 0x0bf46`<br>`nop` × 4 | `dispatch_custom_cmd`<br>([`custom_commands.cpp`](./custom_commands.cpp)) | Intercepts unrecognized `X:` commands (`TICMode:0..4`) on `Serial1`. Unrecognized commands still fall back to printing `Default:<line>` and return cleanly through stock epilogue (`0x0BF46`). |
 | **Hook #8**<br>State `'C'` `CC:` Trace | `0x1BCA8` – `0x1BCAF` | 8 B | `#95`<br>(8 diff B) | `call 0x250fc`<br>`jmp 0x1bd1a` | `custom_print_final_cc`<br>([`custom_commands.cpp`](./custom_commands.cpp)) | Replaces only the inline `CC:xx` serial print block inside State `'C'` (`0x1BCA8`–`0x1BD19`, right when CP transitions to +6 V ready) so fractional setpoints are logged accurately before rejoining the untouched stock contactor-closing check at `0x1BD1A`. |
 | **Version String**<br>`.data` Load Image | `0x237DC` – `0x237E1` | 6 B | `#96`–`#97`<br>(4 diff B) | ASCII `"001190"`<br>(was `"011902"`) | `g_fw_version_02e0` init<br>(SRAM `0x02E0`) | Identifies the patched firmware as `V00.11.90` in `SoftwareVersion?` / `Ver?` responses while keeping the 6-digit numeric format expected by stock parsers (`0x237DC` `'0'` and `0x237DE` `'1'` match stock bytes). |
-| **Appended Section**<br>`.custom_text` | `0x24092` – `0x25460` | 5,071 B | `#98`<br>(5,071 diff B) | Custom `.custom_code` + `libgcc` + `.progmem.custom` | See Section 2 below<br>([`custom_commands.cpp`](./custom_commands.cpp)) | Appended strictly after stock `__data_load_end` (`0x24092`), well below the `0x3C000` application ceiling and `0x3E000` bootloader boundary. |
+| **Appended Section**<br>`.custom_text` | `0x24092` – `0x25481` | 5,104 B | `#98`<br>(5,104 diff B) | Custom `.custom_code` + `libgcc` + `.progmem.custom` | See Section 2 below<br>([`custom_commands.cpp`](./custom_commands.cpp)) | Appended strictly after stock `__data_load_end` (`0x24092`), well below the `0x3C000` application ceiling and `0x3E000` bootloader boundary. |
 
 ---
 
@@ -37,7 +37,7 @@ This document maps all **98 differential segments** in [`patches/patch_v01_19_02
 | `0x0AB84` | 60 | `.rodata` labels | Short PROGMEM TIC labels (`"ISOUSC"`, `"IINST"`, `"IINST1"`, `"IINST2"`, `"IINST3"`, `"PTEC"`, `"HC"`, `"CREUS"`) |
 | `0x0ABC0` | 338 | *(zero padding)* | Deterministic `0x00` fill up to `0x0AD12` boundary |
 
-### 2.2 Appended `.custom_text` Region (`0x24092` – `0x25460`, from [`custom_commands.cpp`](./custom_commands.cpp))
+### 2.2 Appended `.custom_text` Region (`0x24092` – `0x25481`, from [`custom_commands.cpp`](./custom_commands.cpp))
 
 | Flash Address | Size (Bytes) | Symbol | Role |
 | :--- | ---: | :--- | :--- |
@@ -68,4 +68,4 @@ This document maps all **98 differential segments** in [`patches/patch_v01_19_02
 | `0x250BA` | 66 | `custom_handle_cc_query` | Responds to `CC?` with integer or fractional `0.1 A` precision |
 | `0x250FC` | 32 | `custom_print_final_cc` | Emits `CC:xx[.y]` trace upon State `'C'` transition |
 | `0x2511C` | 160 | `__udivmodhi4`, `__udivmodsi4`, `__umulhisi3`, `__muluhisi3` | Standard `avr-gcc` (`libgcc`) integer division and multiplication routines |
-| `0x251BC` | 677 | `.progmem.custom` | Far-PROGMEM read-only string literals (`CUSTOM_STR` table, `0x251BC` – `0x25460`) |
+| `0x251BC` | 710 | `.progmem.custom` | Far-PROGMEM read-only string literals (`CUSTOM_STR` table, `0x251BC` – `0x25481`) |

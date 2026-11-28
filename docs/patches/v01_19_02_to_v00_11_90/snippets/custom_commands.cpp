@@ -300,7 +300,7 @@ CUSTOM_STR(S_DEMAIN,     ";DEMAIN:");
 CUSTOM_STR(S_PTEC,       ";PTEC:");
 CUSTOM_STR(S_CRLF,       "\r\n");
 
-CUSTOM_STR(S_ABOUT_RESP, "About:Greenup-Heart Custom FW | Author: BolzaW | https://github.com/BolzaW/greenup-link\r\n");
+CUSTOM_STR(S_ABOUT_RESP, "About:Custom FW patch V00.11.90 (based on official V01.19.02) | Author: BolzaW | https://github.com/BolzaW/greenup-flash\r\n");
 CUSTOM_STR(S_DEFAULT,    "Default:");
 
 CUSTOM_STR(CMD_TICINF,   "TICInf?");

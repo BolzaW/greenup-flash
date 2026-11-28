@@ -121,7 +121,6 @@ greenup-flash/
 
 ## 🧩 Ecosystem
 
-- **[`greenup-heart`](https://github.com/BolzaW/greenup-heart)** : ATmega2560 firmware reverse-engineering and surgical patches.
 - **`greenup-flash`** *(this repo)* : Safe backup, zero-proprietary-bytes patching, and flashing utility.
 - **[`greenup-link`](https://github.com/BolzaW/greenup-link)** : Raspberry Pi supervision gateway (REST API, MQTT, EVCC, Home Assistant).
 - **`greenup-rapi`** : Alternative open-source OpenEVSE RAPI-compatible firmware.
