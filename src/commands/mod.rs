@@ -192,8 +192,7 @@ pub fn run_info(requested_port: Option<&str>, manifests: &[PatchManifest]) -> Re
     let target_port = resolve_target_port(requested_port)?;
 
     println!("[*] Connexion à la borne sur {target_port} (115200 8N1)...");
-    let mut session = SerialSession::open(&target_port)?;
-    let info = session.probe_board_info()?;
+    let (session, info) = open_and_probe_with_spinner(&target_port)?;
     drop(session);
 
     print_board_info(&info, manifests);
@@ -274,8 +273,7 @@ pub fn run_install_custom(
     let target_port = resolve_target_port(requested_port)?;
 
     println!("[*] Étape 1/6 — Info & pré-checks sur {target_port}...");
-    let mut session = SerialSession::open(&target_port)?;
-    let info = session.probe_board_info()?;
+    let (session, info) = open_and_probe_with_spinner(&target_port)?;
     ensure_idle_state_a(&info)?;
 
     let current_ver_compact = info
@@ -443,8 +441,8 @@ pub fn run_install_custom(
     // Étape 5/6 — Info post-reboot, armement bootloader & écriture Flash via avrdude
     let write_result = (|| -> Result<()> {
         println!("[*] Étape 5/6 — Attente du redémarrage, contrôle info et armement bootloader...");
-        let mut session = wait_for_board_ready(&target_port, Duration::from_secs(12))?;
-        let pre_write_info = session.probe_board_info()?;
+        let (session, pre_write_info) =
+            wait_and_probe_with_spinner(&target_port, Duration::from_secs(12))?;
         ensure_idle_state_a(&pre_write_info)?;
         let write_auth = compute_update_auth(&pre_write_info.to_auth_identity()?)?;
         arm_and_prepare_bootloader(session, &write_auth)?;
@@ -459,8 +457,8 @@ pub fn run_install_custom(
 
     // Étape 6/6 — Validation post-flash
     println!("[*] Étape 6/6 — Attente du redémarrage du firmware patché...");
-    let mut post_session = wait_for_board_ready(&target_port, Duration::from_secs(12))?;
-    let post_info = post_session.probe_board_info()?;
+    let (post_session, post_info) =
+        wait_and_probe_with_spinner(&target_port, Duration::from_secs(12))?;
     drop(post_session);
 
     let active_ver = post_info
@@ -504,8 +502,7 @@ pub fn run_flash(
 
     let target_port = resolve_target_port(requested_port)?;
     println!("[*] Connexion et pré-checks sur {target_port}...");
-    let mut session = SerialSession::open(&target_port)?;
-    let info = session.probe_board_info()?;
+    let (session, info) = open_and_probe_with_spinner(&target_port)?;
     ensure_idle_state_a(&info)?;
 
     let trust = resolve_trust_with_board(&raw, prechecked_meta, &info, allow_unverified)?;
@@ -560,8 +557,8 @@ pub fn run_flash(
     avrdude.write_flash(&target_port, firmware_hex)?;
 
     println!("[*] Attente du redémarrage de la borne...");
-    let mut post_session = wait_for_board_ready(&target_port, Duration::from_secs(12))?;
-    let post_info = post_session.probe_board_info()?;
+    let (post_session, post_info) =
+        wait_and_probe_with_spinner(&target_port, Duration::from_secs(12))?;
     drop(post_session);
 
     let active_ver = post_info
@@ -575,8 +572,7 @@ pub fn run_flash(
 }
 
 fn probe_and_arm_bootloader(target_port: &str) -> Result<BoardInfo> {
-    let mut session = SerialSession::open(target_port)?;
-    let info = session.probe_board_info()?;
+    let (session, info) = open_and_probe_with_spinner(target_port)?;
     ensure_idle_state_a(&info)?;
 
     let identity = info.to_auth_identity()?;
@@ -587,10 +583,50 @@ fn probe_and_arm_bootloader(target_port: &str) -> Result<BoardInfo> {
     Ok(info)
 }
 
+fn with_spinner<T, F>(label: &str, f: F) -> Result<T>
+where
+    F: FnOnce() -> Result<T>,
+{
+    let pb = ProgressBar::new_spinner();
+    pb.set_style(
+        ProgressStyle::with_template("  {spinner:.cyan} {msg}")
+            .unwrap_or_else(|_| ProgressStyle::default_spinner()),
+    );
+    pb.set_message(label.to_string());
+    pb.enable_steady_tick(Duration::from_millis(80));
+    let res = f();
+    pb.finish_and_clear();
+    res
+}
+
+fn open_and_probe_with_spinner(target_port: &str) -> Result<(SerialSession, BoardInfo)> {
+    with_spinner("Lecture des informations de la borne...", || {
+        let mut session = SerialSession::open(target_port)?;
+        let info = session.probe_board_info()?;
+        Ok((session, info))
+    })
+}
+
+fn wait_and_probe_with_spinner(
+    target_port: &str,
+    timeout: Duration,
+) -> Result<(SerialSession, BoardInfo)> {
+    with_spinner(
+        "Attente du redémarrage et lecture des informations...",
+        || {
+            let mut session = wait_for_board_ready(target_port, timeout)?;
+            let info = session.probe_board_info()?;
+            Ok((session, info))
+        },
+    )
+}
+
 /// Arme le bootloader (`UpdateCodeOK` + `0x1B`), attend 10 s (marge WDT ATmega2560 à 5 V),
 /// envoie `0x00` + 50 ms pour synchroniser le bootloader STK500v2, puis libère le port série.
 fn arm_and_prepare_bootloader(mut session: SerialSession, auth_code: &str) -> Result<()> {
-    session.arm_bootloader(auth_code)?;
+    with_spinner("Envoi de UpdateAuth et attente de confirmation...", || {
+        session.arm_bootloader(auth_code)
+    })?;
     println!("[+] Bootloader armé (UpdateCodeOK). Attente du basculement...");
     wait_for_bootloader_boot(Duration::from_secs(10));
     session.send_bytes(&[0x00])?;
