@@ -319,7 +319,10 @@ impl SerialSession {
                 Some(Ok(()))
             } else if line.contains("UpdateCodeNOK") {
                 Some(Err(anyhow::anyhow!(
-                    "La borne a refusé le code UpdateAuth ({line})"
+                    "{}",
+                    crate::i18n::msg()
+                        .serial_auth_rejected
+                        .replace("{line}", line)
                 )))
             } else {
                 None
@@ -334,7 +337,10 @@ impl SerialSession {
             }
             Some(Err(e)) => Err(e),
             None => bail!(
-                "Aucune confirmation UpdateCodeOK reçue après l'envoi de '{cmd}' (timeout 2 s)"
+                "{}",
+                crate::i18n::msg()
+                    .serial_auth_timeout
+                    .replace("{cmd}", &cmd)
             ),
         }
     }
@@ -356,11 +362,11 @@ pub fn ensure_port_not_in_use(port_name: &str) -> Result<()> {
             .map(|(pid, comm)| format!("{comm} (PID {pid})"))
             .collect();
         bail!(
-            "Conflit détecté : le port '{}' est déjà utilisé par : {}.\n\
-             Arrêtez ce service avant toute opération (ex: `sudo systemctl stop greenup-link` \
-             ou arrêt du service Java KitCom) afin d'éviter toute collision avec avrdude.",
-            port_name,
-            list.join(", ")
+            "{}",
+            crate::i18n::msg()
+                .serial_port_in_use
+                .replace("{port}", port_name)
+                .replace("{holders}", &list.join(", "))
         );
     }
 

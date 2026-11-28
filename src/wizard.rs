@@ -47,7 +47,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
         ];
         let debug_idx = if debug_mode {
             let idx = choices.len();
-            choices.push("[DEBUG] Diagnostic Bootloader STK500v2");
+            choices.push(msg.menu_debug.as_str());
             Some(idx)
         } else {
             None
@@ -66,6 +66,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
         if selection == 6 {
             if let Some(new_lang) = prompt_language(&theme, lang, &msg)? {
                 lang = new_lang;
+                crate::i18n::set_lang(lang);
                 msg = Messages::load(lang);
                 let _ = Term::stdout().clear_screen();
                 print_banner(manifests, &msg);
@@ -132,9 +133,14 @@ fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
     println!("==============================================================");
     println!("  {}", msg.banner_embedded_patches);
     for m in manifests {
+        let mcu_display = if m.mcu.eq_ignore_ascii_case("atmega2560") {
+            "ATmega2560"
+        } else {
+            m.mcu.as_str()
+        };
         let line = msg
             .banner_patch_line
-            .replace("{mcu}", &m.mcu)
+            .replace("{mcu}", mcu_display)
             .replace("{src}", &m.source_version)
             .replace("{tgt}", &m.target_version)
             .replace("{count}", &m.segment_count.to_string());
@@ -151,7 +157,7 @@ fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
     }
     println!();
     println!("  {}", style(&msg.banner_safety_1).yellow().bold());
-    println!("  {}", msg.banner_safety_2);
+    println!("  {}", style(&msg.banner_safety_2).yellow().bold());
 
     let min_ver = format!("{}.{}", MIN_AVRDUDE_VERSION.0, MIN_AVRDUDE_VERSION.1);
     match check_status(None) {

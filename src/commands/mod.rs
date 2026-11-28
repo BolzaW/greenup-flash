@@ -17,7 +17,7 @@ use crate::firmware_trust::{
     FirmwareTrust, precheck_firmware_before_connect, resolve_trust_with_board,
     write_backup_metadata,
 };
-use crate::i18n::{Lang, Messages};
+use crate::i18n::{self, Lang, Messages};
 use crate::intel_hex::{encode_intel_hex, read_intel_hex_file, strip_bootloader_and_trim_ff};
 use crate::patch::{PatchManifest, sha256_hex};
 use crate::serial_client::{BoardInfo, SerialSession, list_serial_ports};
@@ -29,6 +29,7 @@ pub const DEFAULT_BACKUPS_DIR: &str = "backups";
 pub async fn run(cli: Cli) -> Result<()> {
     let manifests = PatchManifest::embedded_all()?;
     let lang = cli.lang.unwrap_or_else(Lang::detect_system);
+    i18n::set_lang(lang);
 
     let Some(command) = cli.command else {
         return wizard::run(&manifests, lang, cli.debug);
@@ -74,37 +75,44 @@ pub async fn run(cli: Cli) -> Result<()> {
 }
 
 pub fn run_update(input_hex: &Path, output_hex: &Path) -> Result<()> {
+    let m = i18n::msg();
     println!(
-        "[*] Lecture du firmware officiel source : {}",
-        input_hex.display()
+        "{}",
+        m.cmd_update_reading
+            .replace("{path}", &input_hex.display().to_string())
     );
     let source_bytes = read_intel_hex_file(input_hex)?;
+    let source_sha = sha256_hex(&source_bytes);
     println!(
-        "    Taille décodée : {} octets | SHA-256 complet : {}",
-        source_bytes.len(),
-        sha256_hex(&source_bytes)
+        "{}",
+        m.cmd_update_decoded
+            .replace("{size}", &source_bytes.len().to_string())
+            .replace("{sha}", &source_sha)
     );
 
     let Some(updater) = OfficialUpdatePatch::find_matching_source(&source_bytes) else {
         let supported: Vec<String> = OFFICIAL_UPDATE_PATCHES
             .iter()
             .map(|u| {
-                format!(
-                    "V{} ({} octets, SHA-256 {}) -> V{}",
-                    u.source_version, u.source_size, u.source_sha256, u.target_version
-                )
+                m.cmd_update_supported_item
+                    .replace("{src}", u.source_version)
+                    .replace("{size}", &u.source_size.to_string())
+                    .replace("{sha}", u.source_sha256)
+                    .replace("{tgt}", u.target_version)
             })
             .collect();
         bail!(
-            "Aucune mise à jour officielle bsdiff embarquée ne correspond à ce fichier source.\n\
-             Versions sources supportées pour `update` :\n  - {}",
-            supported.join("\n  - ")
+            "{}",
+            m.cmd_update_no_match
+                .replace("{supported}", &supported.join("\n  - "))
         );
     };
 
     println!(
-        "[*] Application de la mise à jour officielle bsdiff : V{} -> V{} ...",
-        updater.source_version, updater.target_version
+        "{}",
+        m.cmd_update_applying
+            .replace("{src}", updater.source_version)
+            .replace("{tgt}", updater.target_version)
     );
     let updated_bytes = updater.apply(&source_bytes)?;
 
@@ -113,85 +121,117 @@ pub fn run_update(input_hex: &Path, output_hex: &Path) -> Result<()> {
         && !parent.as_os_str().is_empty()
     {
         std::fs::create_dir_all(parent).with_context(|| {
-            format!(
-                "Impossible de créer le dossier parent : {}",
-                parent.display()
-            )
+            m.err_parent_dir
+                .replace("{path}", &parent.display().to_string())
         })?;
     }
-    std::fs::write(output_hex, ihex_output)
-        .with_context(|| format!("Impossible d'écrire le fichier : {}", output_hex.display()))?;
+    std::fs::write(output_hex, ihex_output).with_context(|| {
+        m.err_write_file
+            .replace("{path}", &output_hex.display().to_string())
+    })?;
 
-    println!("[+] Mise à jour officielle reconstituée et vérifiée par double SHA-256 :");
+    println!("{}", m.cmd_update_done);
     println!(
-        "    - Source : V{} ({} octets) | SHA-256 {}",
-        updater.source_version, updater.source_size, updater.source_sha256
+        "{}",
+        m.cmd_update_source_line
+            .replace("{ver}", updater.source_version)
+            .replace("{size}", &updater.source_size.to_string())
+            .replace("{sha}", updater.source_sha256)
     );
     println!(
-        "    - Cible  : V{} ({} octets) | SHA-256 {}",
-        updater.target_version, updater.target_size, updater.target_sha256
+        "{}",
+        m.cmd_update_target_line
+            .replace("{ver}", updater.target_version)
+            .replace("{size}", &updater.target_size.to_string())
+            .replace("{sha}", updater.target_sha256)
     );
-    println!("    - Sortie : {}", output_hex.display());
     println!(
-        "    - Note   : ce fichier V{} officiel est reconnu dans la whitelist (prêt pour `flash` ou `patch`).",
-        updater.target_version
+        "{}",
+        m.cmd_update_output_line
+            .replace("{path}", &output_hex.display().to_string())
+    );
+    println!(
+        "{}",
+        m.cmd_update_note_line
+            .replace("{ver}", updater.target_version)
     );
 
     Ok(())
 }
 
 pub fn run_patch(input_hex: &Path, output_hex: &Path, manifests: &[PatchManifest]) -> Result<()> {
-    println!("[*] Lecture du firmware source : {}", input_hex.display());
-    let source_bytes = read_intel_hex_file(input_hex)?;
+    let m = i18n::msg();
     println!(
-        "    Taille décodée : {} octets | SHA-256 complet : {}",
-        source_bytes.len(),
-        sha256_hex(&source_bytes)
+        "{}",
+        m.cmd_patch_reading
+            .replace("{path}", &input_hex.display().to_string())
+    );
+    let source_bytes = read_intel_hex_file(input_hex)?;
+    let source_sha = sha256_hex(&source_bytes);
+    println!(
+        "{}",
+        m.cmd_patch_decoded
+            .replace("{size}", &source_bytes.len().to_string())
+            .replace("{sha}", &source_sha)
     );
 
     let manifest = find_manifest_or_err(manifests, &source_bytes)?;
 
     println!(
-        "[+] Firmware officiel reconnu : V{} -> V{} ({} segments)",
-        manifest.source_version, manifest.target_version, manifest.segment_count
+        "{}",
+        m.cmd_patch_recognized
+            .replace("{src}", &manifest.source_version)
+            .replace("{tgt}", &manifest.target_version)
+            .replace("{count}", &manifest.segment_count.to_string())
     );
 
     let patched_bytes = manifest
         .apply(&source_bytes)
-        .context("Échec de l'application du patch en mémoire")?;
+        .context(m.cmd_patch_apply_err.clone())?;
 
     let ihex_output = encode_intel_hex(&patched_bytes)?;
     if let Some(parent) = output_hex.parent()
         && !parent.as_os_str().is_empty()
     {
         std::fs::create_dir_all(parent).with_context(|| {
-            format!(
-                "Impossible de créer le dossier parent : {}",
-                parent.display()
-            )
+            m.err_parent_dir
+                .replace("{path}", &parent.display().to_string())
         })?;
     }
-    std::fs::write(output_hex, ihex_output)
-        .with_context(|| format!("Impossible d'écrire le fichier : {}", output_hex.display()))?;
+    std::fs::write(output_hex, ihex_output).with_context(|| {
+        m.err_write_file
+            .replace("{path}", &output_hex.display().to_string())
+    })?;
 
-    println!("[+] Patch appliqué et vérifié par double SHA-256 :");
+    println!("{}", m.cmd_patch_done);
     println!(
-        "    - Source : V{} ({} octets) | SHA-256 {}",
-        manifest.source_version, manifest.source_size, manifest.source_sha256
+        "{}",
+        m.cmd_patch_source_line
+            .replace("{ver}", &manifest.source_version)
+            .replace("{size}", &manifest.source_size.to_string())
+            .replace("{sha}", &manifest.source_sha256)
     );
     println!(
-        "    - Cible  : V{} ({} octets) | SHA-256 {}",
-        manifest.target_version, manifest.target_size, manifest.target_sha256
+        "{}",
+        m.cmd_patch_target_line
+            .replace("{ver}", &manifest.target_version)
+            .replace("{size}", &manifest.target_size.to_string())
+            .replace("{sha}", &manifest.target_sha256)
     );
-    println!("    - Sortie : {}", output_hex.display());
+    println!(
+        "{}",
+        m.cmd_patch_output_line
+            .replace("{path}", &output_hex.display().to_string())
+    );
 
     Ok(())
 }
 
 pub fn run_info(requested_port: Option<&str>, manifests: &[PatchManifest]) -> Result<()> {
+    let m = i18n::msg();
     let target_port = resolve_target_port(requested_port)?;
 
-    println!("[*] Connexion à la borne sur {target_port} (115200 8N1)...");
+    println!("{}", m.cmd_info_connecting.replace("{port}", &target_port));
     let (session, info) = open_and_probe_with_spinner(&target_port)?;
     drop(session);
 
@@ -204,10 +244,11 @@ pub fn run_backup(
     explicit_out: Option<&Path>,
     avrdude_path: Option<&Path>,
 ) -> Result<PathBuf> {
+    let m = i18n::msg();
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
     let target_port = resolve_target_port(requested_port)?;
 
-    println!("[*] Pré-checks sur {target_port}...");
+    println!("{}", m.cmd_backup_prechecks.replace("{port}", &target_port));
     let info = probe_and_arm_bootloader(&target_port)?;
 
     let version_tag = info
@@ -223,8 +264,9 @@ pub fn run_backup(
     };
 
     println!(
-        "[*] Lecture de la Flash via avrdude -> {} ...",
-        backup_path.display()
+        "{}",
+        m.cmd_backup_reading_flash
+            .replace("{path}", &backup_path.display().to_string())
     );
     avrdude.read_flash(&target_port, &backup_path)?;
 
@@ -232,30 +274,37 @@ pub fn run_backup(
     let trimmed = strip_bootloader_and_trim_ff(&dumped_raw).to_vec();
     let clean_hex = encode_intel_hex(&trimmed)?;
     std::fs::write(&backup_path, clean_hex).with_context(|| {
-        format!(
-            "Impossible de réécrire la sauvegarde nettoyée : {}",
-            backup_path.display()
-        )
+        m.err_rewrite_backup
+            .replace("{path}", &backup_path.display().to_string())
     })?;
 
     let meta_path = write_backup_metadata(&backup_path, &info, &trimmed)?;
     let digest = sha256_hex(&trimmed);
-    println!("[+] Sauvegarde terminée et nettoyée (zone applicative utile uniquement) !");
-    println!("    - Fichier : {}", backup_path.display());
-    println!("    - Reçu    : {}", meta_path.display());
+    println!("{}", m.cmd_backup_done);
     println!(
-        "    - Taille  : {} octets (dump brut : {} octets)",
-        trimmed.len(),
-        dumped_raw.len()
+        "{}",
+        m.cmd_backup_file_line
+            .replace("{path}", &backup_path.display().to_string())
     );
-    println!("    - SHA-256 : {digest}");
+    println!(
+        "{}",
+        m.cmd_backup_meta_line
+            .replace("{path}", &meta_path.display().to_string())
+    );
+    println!(
+        "{}",
+        m.cmd_backup_size_line
+            .replace("{trimmed}", &trimmed.len().to_string())
+            .replace("{raw}", &dumped_raw.len().to_string())
+    );
+    println!("{}", m.cmd_backup_sha_line.replace("{sha}", &digest));
 
     if find_whitelisted_official(&trimmed).is_none() {
         println!(
-            "\n[i] Version V{version_tag} absente de la whitelist officielle.\n    \
-             Le reçu .meta.json généré vous permet de la re-flasher en toute sécurité sur CETTE borne (Niveau 2).\n    \
-             Vous pouvez ouvrir une issue GitHub avec la taille ({}) et le SHA-256 ci-dessus pour l'ajouter à la whitelist.",
-            trimmed.len()
+            "{}",
+            m.cmd_backup_unlisted_note
+                .replace("{ver}", &version_tag)
+                .replace("{size}", &trimmed.len().to_string())
         );
     }
 
@@ -268,11 +317,14 @@ pub fn run_install_custom(
     manifests: &[PatchManifest],
     lang: Lang,
 ) -> Result<()> {
+    i18n::set_lang(lang);
+    let m = i18n::msg();
+
     // Étape 1/6 — Info & pré-checks
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
     let target_port = resolve_target_port(requested_port)?;
 
-    println!("[*] Étape 1/6 — Info & pré-checks sur {target_port}...");
+    println!("{}", m.ic_step1.replace("{port}", &target_port));
     let (session, info) = open_and_probe_with_spinner(&target_port)?;
     ensure_idle_state_a(&info)?;
 
@@ -288,8 +340,8 @@ pub fn run_install_custom(
     if already_patched {
         drop(session);
         bail!(
-            "Cette borne exécute déjà le firmware custom V{current_ver_compact}.\n\
-             Pour intervenir manuellement (restaurer, mettre à jour ou patcher un fichier local), utilisez les commandes unitaires : `backup`, `update`, `patch`, `flash`."
+            "{}",
+            m.ic_already_patched.replace("{ver}", &current_ver_compact)
         );
     }
 
@@ -299,40 +351,34 @@ pub fn run_install_custom(
 
     if let Some(u) = via_update {
         println!(
-            "[i] Version officielle V{} détectée : une mise à jour automatique vers V{} (bsdiff) sera appliquée avant le patch custom.",
-            u.source_version, u.target_version
+            "{}",
+            m.ic_via_update_info
+                .replace("{src}", u.source_version)
+                .replace("{tgt}", u.target_version)
         );
     } else if direct_patch.is_none() {
         let sw_display = info
             .software_version
             .as_deref()
             .map(normalize_version)
-            .unwrap_or_else(|| "<inconnu>".to_string());
-        println!(
-            "\n[!] Version firmware non supportée ({sw_display}) : ni patch custom direct, ni mise à jour officielle bsdiff embarquée pour cette version."
-        );
+            .unwrap_or_else(|| m.unknown_value.clone());
+        println!("{}", m.ic_unsupported_warn.replace("{sw}", &sw_display));
         if std::io::stdin().is_terminal() {
             println!(
                 "\n{}",
-                dialoguer::console::style(
-                    "L'installation custom ne pourra pas aller au bout. Voulez-vous tout de même effectuer la sauvegarde (dump) de cette version ?"
-                )
-                .bold()
+                dialoguer::console::style(&m.ic_unsupported_dump_prompt).bold()
             );
             println!();
-            let idx = Select::new().items(&["Non", "Oui"]).default(0).interact()?;
+            let items = [m.no_label.as_str(), m.yes_label.as_str()];
+            let idx = Select::new().items(&items).default(0).interact()?;
             let dump_anyway = idx == 1;
             if !dump_anyway {
                 drop(session);
-                bail!(
-                    "Opération interrompue par l'utilisateur (version {sw_display} non supportée)."
-                );
+                bail!("{}", m.ic_unsupported_aborted.replace("{sw}", &sw_display));
             }
         } else {
             drop(session);
-            bail!(
-                "Version {sw_display} non supportée pour `install-custom` (utilisez `backup` pour sauvegarder uniquement)."
-            );
+            bail!("{}", m.ic_unsupported_non_tty.replace("{sw}", &sw_display));
         }
     }
 
@@ -340,7 +386,7 @@ pub fn run_install_custom(
     let auth_code = compute_update_auth(&identity)?;
 
     // Étape 2/6 — Bootloader & lecture Flash (sauvegarde + reçu .meta.json)
-    println!("[*] Étape 2/6 — Armement du bootloader pour sauvegarde préalable...");
+    println!("{}", m.ic_step2_arm);
     arm_and_prepare_bootloader(session, &auth_code)?;
 
     let backup_path = build_timestamped_backup_path(if current_ver_compact.is_empty() {
@@ -348,56 +394,64 @@ pub fn run_install_custom(
     } else {
         &current_ver_compact
     });
-    println!("[*] Lecture Flash vers {} ...", backup_path.display());
+    println!(
+        "{}",
+        m.ic_step2_read
+            .replace("{path}", &backup_path.display().to_string())
+    );
     avrdude.read_flash(&target_port, &backup_path)?;
     let raw_bytes = read_intel_hex_file(&backup_path)?;
     let bytes = strip_bootloader_and_trim_ff(&raw_bytes).to_vec();
     let clean_hex = encode_intel_hex(&bytes)?;
     std::fs::write(&backup_path, clean_hex).with_context(|| {
-        format!(
-            "Impossible de réécrire la sauvegarde nettoyée : {}",
-            backup_path.display()
-        )
+        m.err_rewrite_backup
+            .replace("{path}", &backup_path.display().to_string())
     })?;
     let meta_path = write_backup_metadata(&backup_path, &info, &bytes)?;
     println!(
-        "[+] Sauvegarde conservée : {} ({} octets utiles, reçu {})",
-        backup_path.display(),
-        bytes.len(),
-        meta_path.display()
+        "{}",
+        m.ic_step2_saved
+            .replace("{path}", &backup_path.display().to_string())
+            .replace("{size}", &bytes.len().to_string())
+            .replace("{meta}", &meta_path.display().to_string())
     );
 
     // Étape 3/6 — Mise à jour intermédiaire bsdiff vers V01.19.02 si nécessaire
     let base_bytes = if let Some(updater) = OfficialUpdatePatch::find_matching_source(&bytes) {
         println!(
-            "[*] Étape 3/6 — Mise à jour officielle en mémoire (bsdiff V{} -> V{})...",
-            updater.source_version, updater.target_version
+            "{}",
+            m.ic_step3_updating
+                .replace("{src}", updater.source_version)
+                .replace("{tgt}", updater.target_version)
         );
         let updated = updater.apply(&bytes)?;
         println!(
-            "[+] Firmware V{} reconstitué et validé par double SHA-256 ({} octets).",
-            updater.target_version,
-            updated.len()
+            "{}",
+            m.ic_step3_updated
+                .replace("{ver}", updater.target_version)
+                .replace("{size}", &updated.len().to_string())
         );
         updated
     } else {
-        println!("[*] Étape 3/6 — Aucune mise à jour officielle préalable nécessaire.");
+        println!("{}", m.ic_step3_skip);
         bytes
     };
 
     // Étape 4/6 — Application du patch custom en mémoire + double vérification SHA-256
-    println!("[*] Étape 4/6 — Application du patch custom en mémoire...");
+    println!("{}", m.ic_step4_patching);
     let manifest = find_manifest_or_err(manifests, &base_bytes)?;
     println!(
-        "[+] Empreinte SHA-256 source validée (V{} -> V{}). Application du patch...",
-        manifest.source_version, manifest.target_version
+        "{}",
+        m.ic_step4_src_ok
+            .replace("{src}", &manifest.source_version)
+            .replace("{tgt}", &manifest.target_version)
     );
     let patched_bytes = manifest
         .apply(&base_bytes)
-        .context("Échec de vérification d'intégrité lors du patch en mémoire")?;
+        .context(m.ic_step4_integrity_err.clone())?;
     println!(
-        "[+] Empreinte SHA-256 cible validée ({}).",
-        manifest.target_sha256
+        "{}",
+        m.ic_step4_tgt_ok.replace("{sha}", &manifest.target_sha256)
     );
 
     let temp_hex_path = std::env::temp_dir().join(format!(
@@ -407,10 +461,8 @@ pub fn run_install_custom(
     ));
     let ihex_content = encode_intel_hex(&patched_bytes)?;
     std::fs::write(&temp_hex_path, ihex_content).with_context(|| {
-        format!(
-            "Impossible d'écrire le fichier temporaire : {}",
-            temp_hex_path.display()
-        )
+        m.err_write_temp
+            .replace("{path}", &temp_hex_path.display().to_string())
     })?;
 
     // Confirmation ultime juste avant la phase d'écriture Flash (les étapes 1 à 4 sont 100 % en lecture/mémoire)
@@ -430,8 +482,9 @@ pub fn run_install_custom(
             let _ = std::fs::remove_file(&temp_hex_path);
             println!("{}", msg.install_custom_cancelled);
             println!(
-                "    (Votre sauvegarde reste disponible : {})",
-                backup_path.display()
+                "{}",
+                msg.ic_cancelled_backup_kept
+                    .replace("{path}", &backup_path.display().to_string())
             );
             return Ok(());
         }
@@ -440,14 +493,14 @@ pub fn run_install_custom(
 
     // Étape 5/6 — Info post-reboot, armement bootloader & écriture Flash via avrdude
     let write_result = (|| -> Result<()> {
-        println!("[*] Étape 5/6 — Attente du redémarrage, contrôle info et armement bootloader...");
+        println!("{}", m.ic_step5_wait);
         let (session, pre_write_info) =
             wait_and_probe_with_spinner(&target_port, Duration::from_secs(12))?;
         ensure_idle_state_a(&pre_write_info)?;
         let write_auth = compute_update_auth(&pre_write_info.to_auth_identity()?)?;
         arm_and_prepare_bootloader(session, &write_auth)?;
 
-        println!("[*] Écriture et vérification Flash via avrdude...");
+        println!("{}", m.ic_writing_flash);
         avrdude.write_flash(&target_port, &temp_hex_path)?;
         Ok(())
     })();
@@ -456,7 +509,7 @@ pub fn run_install_custom(
     write_result?;
 
     // Étape 6/6 — Validation post-flash
-    println!("[*] Étape 6/6 — Attente du redémarrage du firmware patché...");
+    println!("{}", m.ic_step6_wait);
     let (post_session, post_info) =
         wait_and_probe_with_spinner(&target_port, Duration::from_secs(12))?;
     drop(post_session);
@@ -465,18 +518,20 @@ pub fn run_install_custom(
         .software_version
         .as_deref()
         .map(normalize_version)
-        .unwrap_or_else(|| "<non reçu>".to_string());
+        .unwrap_or_else(|| m.not_received.clone());
+    let state_str = post_info.state.as_deref().unwrap_or(&m.not_received);
 
     println!();
     println!("====================================================");
-    println!("  INSTALLATION CUSTOM TERMINÉE ET VÉRIFIÉE !");
+    println!("{}", m.ic_done_title);
     println!("====================================================");
-    println!("  Version active : {active_ver}");
+    println!("{}", m.ic_done_version.replace("{ver}", &active_ver));
+    println!("{}", m.ic_done_state.replace("{state}", state_str));
     println!(
-        "  État borne     : {}",
-        post_info.state.as_deref().unwrap_or("<non reçu>")
+        "{}",
+        m.ic_done_backup
+            .replace("{path}", &backup_path.display().to_string())
     );
-    println!("  Backup conservé: {}", backup_path.display());
     println!("====================================================");
 
     Ok(())
@@ -488,20 +543,27 @@ pub fn run_flash(
     avrdude_path: Option<&Path>,
     allow_unverified: bool,
 ) -> Result<()> {
+    let m = i18n::msg();
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
 
     println!(
-        "[*] Validation du fichier firmware : {}",
-        firmware_hex.display()
+        "{}",
+        m.flash_validating
+            .replace("{path}", &firmware_hex.display().to_string())
     );
     let raw = read_intel_hex_file(firmware_hex)?;
     let actual_sha = sha256_hex(&raw);
-    println!("    Taille : {} octets | SHA-256 : {actual_sha}", raw.len());
+    println!(
+        "{}",
+        m.flash_size_sha
+            .replace("{size}", &raw.len().to_string())
+            .replace("{sha}", &actual_sha)
+    );
 
     let prechecked_meta = precheck_firmware_before_connect(firmware_hex, &raw, allow_unverified)?;
 
     let target_port = resolve_target_port(requested_port)?;
-    println!("[*] Connexion et pré-checks sur {target_port}...");
+    println!("{}", m.flash_connecting.replace("{port}", &target_port));
     let (session, info) = open_and_probe_with_spinner(&target_port)?;
     ensure_idle_state_a(&info)?;
 
@@ -509,54 +571,56 @@ pub fn run_flash(
     match &trust {
         FirmwareTrust::Level1Whitelisted(official) => {
             println!(
-                "[+] Niveau 1 (Whitelist) : Firmware autorisé reconnu ({}, {} octets)",
-                official.version, official.size
+                "{}",
+                m.flash_level1_ok
+                    .replace("{ver}", official.version)
+                    .replace("{size}", &official.size.to_string())
             );
         }
         FirmwareTrust::Level2VerifiedBackup(meta) => {
+            println!("{}", m.flash_level2_ok);
             println!(
-                "[+] Niveau 2 (Backup authentifié) : Version hors whitelist, reconnue comme sauvegarde intacte de CETTE borne."
+                "{}",
+                m.flash_level2_details
+                    .replace("{sn}", &meta.serial_number)
+                    .replace(
+                        "{ver}",
+                        meta.software_version.as_deref().unwrap_or(&m.unknown_value)
+                    )
+                    .replace("{created}", &meta.created_at)
             );
-            println!(
-                "    - SN borne : {} | Version : {} | Créé le : {}",
-                meta.serial_number,
-                meta.software_version.as_deref().unwrap_or("<inconnu>"),
-                meta.created_at
-            );
-            println!("    - Contrôles AVR ATmega2560 & empreinte Legrand : OK");
+            println!("{}", m.flash_level2_sanity);
         }
         FirmwareTrust::Level3UnverifiedExpert { size, sha256 } => {
             println!(
-                "\n[!] NIVEAU 3 (MODE EXPERT --allow-unverified) :\n    \
-                 Ce binaire ({size} octets, SHA-256 {sha256}) ne figure NI dans la whitelist,\n    \
-                 NI comme sauvegarde authentifiée de cette borne.\n    \
-                 Les contrôles structurels AVR ATmega2560 et marqueurs vitaux Legrand ont réussi."
+                "{}",
+                m.flash_level3_warn
+                    .replace("{size}", &size.to_string())
+                    .replace("{sha}", sha256)
             );
             if !std::io::stdin().is_terminal() {
                 drop(session);
-                bail!(
-                    "Mode Niveau 3 (--allow-unverified) : confirmation interactive requise (tapez FLASH)."
-                );
+                bail!("{}", m.flash_level3_tty_required);
             }
             let confirmation: String = Input::new()
-                .with_prompt("Tapez FLASH en majuscules pour confirmer l'écriture")
+                .with_prompt(&m.flash_level3_prompt)
                 .interact_text()?;
             if confirmation.trim() != "FLASH" {
                 drop(session);
-                bail!("Flash Niveau 3 annulé (confirmation 'FLASH' non saisie).");
+                bail!("{}", m.flash_level3_aborted);
             }
         }
     }
 
     let identity = info.to_auth_identity()?;
     let auth_code = compute_update_auth(&identity)?;
-    println!("[*] Envoi de UpdateAuth:... pour armer le bootloader...");
+    println!("{}", m.flash_arming);
     arm_and_prepare_bootloader(session, &auth_code)?;
 
-    println!("[*] Écriture et vérification Flash via avrdude...");
+    println!("{}", m.flash_writing);
     avrdude.write_flash(&target_port, firmware_hex)?;
 
-    println!("[*] Attente du redémarrage de la borne...");
+    println!("{}", m.flash_waiting_reboot);
     let (post_session, post_info) =
         wait_and_probe_with_spinner(&target_port, Duration::from_secs(12))?;
     drop(post_session);
@@ -565,19 +629,20 @@ pub fn run_flash(
         .software_version
         .as_deref()
         .map(normalize_version)
-        .unwrap_or_else(|| "<non reçu>".to_string());
-    println!("[+] Flash réussi ! Version active : {active_ver}");
+        .unwrap_or_else(|| m.not_received.clone());
+    println!("{}", m.flash_done.replace("{ver}", &active_ver));
 
     Ok(())
 }
 
 fn probe_and_arm_bootloader(target_port: &str) -> Result<BoardInfo> {
+    let m = i18n::msg();
     let (session, info) = open_and_probe_with_spinner(target_port)?;
     ensure_idle_state_a(&info)?;
 
     let identity = info.to_auth_identity()?;
     let auth_code = compute_update_auth(&identity)?;
-    println!("[*] Envoi de UpdateAuth:... pour armer le bootloader...");
+    println!("{}", m.flash_arming);
     arm_and_prepare_bootloader(session, &auth_code)?;
 
     Ok(info)
@@ -600,7 +665,7 @@ where
 }
 
 fn open_and_probe_with_spinner(target_port: &str) -> Result<(SerialSession, BoardInfo)> {
-    with_spinner("Lecture des informations de la borne...", || {
+    with_spinner(&i18n::msg().spinner_probe, || {
         let mut session = SerialSession::open(target_port)?;
         let info = session.probe_board_info()?;
         Ok((session, info))
@@ -611,23 +676,19 @@ fn wait_and_probe_with_spinner(
     target_port: &str,
     timeout: Duration,
 ) -> Result<(SerialSession, BoardInfo)> {
-    with_spinner(
-        "Attente du redémarrage et lecture des informations...",
-        || {
-            let mut session = wait_for_board_ready(target_port, timeout)?;
-            let info = session.probe_board_info()?;
-            Ok((session, info))
-        },
-    )
+    with_spinner(&i18n::msg().spinner_wait_probe, || {
+        let mut session = wait_for_board_ready(target_port, timeout)?;
+        let info = session.probe_board_info()?;
+        Ok((session, info))
+    })
 }
 
 /// Arme le bootloader (`UpdateCodeOK` + `0x1B`), attend 10 s (marge WDT ATmega2560 à 5 V),
 /// envoie `0x00` + 50 ms pour synchroniser le bootloader STK500v2, puis libère le port série.
 fn arm_and_prepare_bootloader(mut session: SerialSession, auth_code: &str) -> Result<()> {
-    with_spinner("Envoi de UpdateAuth et attente de confirmation...", || {
-        session.arm_bootloader(auth_code)
-    })?;
-    println!("[+] Bootloader armé (UpdateCodeOK). Attente du basculement...");
+    let m = i18n::msg();
+    with_spinner(&m.spinner_arm_auth, || session.arm_bootloader(auth_code))?;
+    println!("{}", m.bootloader_armed);
     wait_for_bootloader_boot(Duration::from_secs(10));
     session.send_bytes(&[0x00])?;
     std::thread::sleep(Duration::from_millis(50));
@@ -639,11 +700,9 @@ fn wait_for_bootloader_boot(total: Duration) {
     let steps = (total.as_millis() / 100) as u64;
     let pb = ProgressBar::new(steps);
     pb.set_style(
-        ProgressStyle::with_template(
-            "  Chargement du bootloader [{bar:30.cyan/blue}] {elapsed_precise}",
-        )
-        .unwrap_or_else(|_| ProgressStyle::default_bar())
-        .progress_chars("##-"),
+        ProgressStyle::with_template(&i18n::msg().bootloader_progress)
+            .unwrap_or_else(|_| ProgressStyle::default_bar())
+            .progress_chars("##-"),
     );
     for _ in 0..steps {
         std::thread::sleep(Duration::from_millis(100));
@@ -671,18 +730,19 @@ fn wait_for_board_ready(port: &str, timeout: Duration) -> Result<SerialSession> 
     }
 
     bail!(
-        "La borne sur '{port}' n'a pas répondu après redémarrage dans le délai imparti ({} s).",
-        timeout.as_secs()
+        "{}",
+        i18n::msg()
+            .err_board_reboot_timeout
+            .replace("{port}", port)
+            .replace("{secs}", &timeout.as_secs().to_string())
     )
 }
 
 fn ensure_idle_state_a(info: &BoardInfo) -> Result<()> {
     if !info.is_idle_state_a() {
-        let state = info.state.as_deref().unwrap_or("<inconnu>");
-        bail!(
-            "Opération refusée par sécurité : la borne n'est pas au repos (State:{state} au lieu de State:A).\n\
-             Débranchez impérativement tout véhicule puis réessayez."
-        );
+        let m = i18n::msg();
+        let state = info.state.as_deref().unwrap_or(&m.unknown_value);
+        bail!("{}", m.err_not_idle_state_a.replace("{state}", state));
     }
     Ok(())
 }
@@ -693,10 +753,7 @@ fn resolve_target_port(requested_port: Option<&str>) -> Result<String> {
         _ => {
             let detected = list_serial_ports();
             if detected.is_empty() {
-                bail!(
-                    "Aucun port série détecté sur la machine. \
-                     Branchez la borne ou spécifiez --port <PORT>."
-                );
+                bail!("{}", i18n::msg().err_no_serial_port);
             }
             let (candidate, _) = discover_candidate_ports(None, None);
             Ok(candidate)
@@ -721,66 +778,88 @@ fn find_manifest_or_err<'a>(
         .iter()
         .map(|m| {
             format!(
-                "V{} ({} octets, SHA-256 {})",
+                "V{} ({} B, SHA-256 {})",
                 m.source_version, m.source_size, m.source_sha256
             )
         })
         .collect();
     bail!(
-        "Aucun patch embarqué ne correspond à cette image source (arrêt immédiat sans écriture).\n\
-         Firmwares sources reconnus :\n  - {}",
-        known.join("\n  - ")
+        "{}",
+        i18n::msg()
+            .err_no_matching_patch
+            .replace("{known}", &known.join("\n  - "))
     );
 }
 
 fn print_board_info(info: &BoardInfo, manifests: &[PatchManifest]) {
-    fn display_opt(opt: &Option<String>) -> &str {
-        opt.as_deref().unwrap_or("<non reçu>")
+    let m = i18n::msg();
+    let not_received = m.not_received.as_str();
+    fn display_opt<'a>(opt: &'a Option<String>, fallback: &'a str) -> &'a str {
+        opt.as_deref().unwrap_or(fallback)
     }
 
     let sw_display = info
         .software_version
         .as_deref()
         .map(normalize_version)
-        .unwrap_or_else(|| "<non reçu>".to_string());
+        .unwrap_or_else(|| not_received.to_string());
     let hw_display = info
         .hardware_version
         .as_deref()
         .map(normalize_version)
-        .unwrap_or_else(|| "<non reçu>".to_string());
+        .unwrap_or_else(|| not_received.to_string());
 
     println!();
-    println!("=== Diagnostic borne Legrand Green'up ===");
-    println!("  Port               : {}", info.port);
+    println!("{}", m.info_title);
+    println!("{}", m.info_port.replace("{port}", &info.port));
     println!(
-        "  Dialogue (ping)    : {}",
-        if info.ping_ok {
-            "OK (pong)"
-        } else {
-            "Pas de réponse"
-        }
+        "{}",
+        m.info_ping.replace(
+            "{status}",
+            if info.ping_ok {
+                &m.info_ping_ok
+            } else {
+                &m.info_ping_fail
+            }
+        )
     );
-    println!("  Firmware (SW)      : {sw_display}");
-    println!("  Matériel (HW)      : {hw_display}");
-    println!("  Référence          : {}", display_opt(&info.reference));
+    println!("{}", m.info_sw.replace("{sw}", &sw_display));
+    println!("{}", m.info_hw.replace("{hw}", &hw_display));
     println!(
-        "  Numéro de série    : {}",
-        display_opt(&info.serial_number)
+        "{}",
+        m.info_ref
+            .replace("{ref}", display_opt(&info.reference, not_received))
     );
     println!(
-        "  Date de prod.      : {}",
-        display_opt(&info.week_year_production)
+        "{}",
+        m.info_sn
+            .replace("{sn}", display_opt(&info.serial_number, not_received))
     );
     println!(
-        "  État borne         : {} {}",
-        display_opt(&info.state),
-        if info.is_idle_state_a() {
-            "(au repos — prêt pour flash)"
-        } else {
-            "(NON au repos — débranchez le véhicule avant tout flash)"
-        }
+        "{}",
+        m.info_prod.replace(
+            "{prod}",
+            display_opt(&info.week_year_production, not_received)
+        )
     );
-    println!("  Code erreur        : {}", display_opt(&info.error_code));
+    println!(
+        "{}",
+        m.info_state
+            .replace("{state}", display_opt(&info.state, not_received))
+            .replace(
+                "{detail}",
+                if info.is_idle_state_a() {
+                    &m.info_state_idle
+                } else {
+                    &m.info_state_busy
+                }
+            )
+    );
+    println!(
+        "{}",
+        m.info_error_code
+            .replace("{err}", display_opt(&info.error_code, not_received))
+    );
 
     println!();
     match info.software_version.as_deref() {
@@ -788,39 +867,44 @@ fn print_board_info(info: &BoardInfo, manifests: &[PatchManifest]) {
             let compact = compact_version(sw);
             if let Some(manifest) = PatchManifest::find_by_source_version(manifests, sw) {
                 println!(
-                    "[+] Patch compatible disponible : V{} -> V{} ({} segments)",
-                    manifest.source_version, manifest.target_version, manifest.segment_count
+                    "{}",
+                    m.info_compat_direct
+                        .replace("{src}", &manifest.source_version)
+                        .replace("{tgt}", &manifest.target_version)
+                        .replace("{count}", &manifest.segment_count.to_string())
                 );
             } else if let Some(updater) = OfficialUpdatePatch::find_by_source_version(sw) {
                 if let Some(manifest) =
                     PatchManifest::find_by_source_version(manifests, updater.target_version)
                 {
                     println!(
-                        "[+] Compatible avec install-custom : mise à jour auto V{} -> V{} (bsdiff) puis patch custom V{} -> V{} ({} segments)",
-                        updater.source_version,
-                        updater.target_version,
-                        manifest.source_version,
-                        manifest.target_version,
-                        manifest.segment_count
+                        "{}",
+                        m.info_compat_via_update
+                            .replace("{usrc}", updater.source_version)
+                            .replace("{utgt}", updater.target_version)
+                            .replace("{psrc}", &manifest.source_version)
+                            .replace("{ptgt}", &manifest.target_version)
+                            .replace("{count}", &manifest.segment_count.to_string())
                     );
                 } else {
                     println!(
-                        "[+] Mise à jour officielle disponible : V{} -> V{} (bsdiff)",
-                        updater.source_version, updater.target_version
+                        "{}",
+                        m.info_compat_official_update
+                            .replace("{src}", updater.source_version)
+                            .replace("{tgt}", updater.target_version)
                     );
                 }
             } else if manifests.iter().any(|m| m.target_version == compact) {
-                println!("[+] Cette borne exécute déjà le firmware custom {sw_display} !");
-            } else {
                 println!(
-                    "[!] Aucun patch ni mise à jour embarqué pour la version détectée ({sw_display})."
+                    "{}",
+                    m.info_compat_already_custom.replace("{sw}", &sw_display)
                 );
+            } else {
+                println!("{}", m.info_compat_none.replace("{sw}", &sw_display));
             }
         }
         None => {
-            println!(
-                "[!] Impossible de déterminer la version firmware (SoftwareVersion? sans réponse)."
-            );
+            println!("{}", m.info_compat_no_sw);
         }
     }
 }

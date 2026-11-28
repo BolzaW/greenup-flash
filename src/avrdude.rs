@@ -51,7 +51,10 @@ pub fn check_status(explicit_path: Option<&Path>) -> AvrdudeStatus {
         Ok(out) => out,
         Err(e) => {
             return AvrdudeStatus::Missing {
-                reason: format!("Impossible d'exécuter '{}': {e}", binary.display()),
+                reason: crate::i18n::msg()
+                    .avrdude_exec_fail
+                    .replace("{bin}", &binary.display().to_string())
+                    .replace("{err}", &e.to_string()),
             };
         }
     };
@@ -63,10 +66,9 @@ pub fn check_status(explicit_path: Option<&Path>) -> AvrdudeStatus {
     );
     if !combined.to_ascii_lowercase().contains("avrdude") {
         return AvrdudeStatus::Missing {
-            reason: format!(
-                "L'exécutable '{}' ne semble pas être avrdude.",
-                binary.display()
-            ),
+            reason: crate::i18n::msg()
+                .avrdude_not_avrdude
+                .replace("{bin}", &binary.display().to_string()),
         };
     }
 
@@ -124,14 +126,15 @@ impl AvrdudeRunner {
 
     /// Vérifie qu'`avrdude` répond et respecte la version minimale requise (`>= 6.3`).
     pub fn verify_available(&self) -> Result<()> {
+        let msg = crate::i18n::msg();
+        let min_ver = format!("{}.{}", MIN_AVRDUDE_VERSION.0, MIN_AVRDUDE_VERSION.1);
         let output = Command::new(&self.binary).arg("-?").output().map_err(|e| {
             anyhow::anyhow!(
-                "Impossible d'exécuter avrdude ('{}') : {e}.\n\
-                 Installez avrdude >= {}.{} (ex: `sudo apt install avrdude` / `brew install avrdude`) \
-                 ou précisez son chemin via --avrdude-path <PATH>.",
-                self.binary.display(),
-                MIN_AVRDUDE_VERSION.0,
-                MIN_AVRDUDE_VERSION.1,
+                "{}",
+                msg.avrdude_exec_install_hint
+                    .replace("{bin}", &self.binary.display().to_string())
+                    .replace("{err}", &e.to_string())
+                    .replace("{min}", &min_ver)
             )
         })?;
 
@@ -142,8 +145,9 @@ impl AvrdudeRunner {
         );
         if !combined.to_ascii_lowercase().contains("avrdude") {
             bail!(
-                "L'exécutable '{}' ne semble pas être avrdude.",
-                self.binary.display()
+                "{}",
+                msg.avrdude_not_avrdude
+                    .replace("{bin}", &self.binary.display().to_string())
             );
         }
 
@@ -151,9 +155,10 @@ impl AvrdudeRunner {
             && (major, minor) < MIN_AVRDUDE_VERSION
         {
             bail!(
-                "Version d'avrdude trop ancienne ({raw}) : la version >= {}.{} est requise pour l'ATmega2560 (> 128 Ko).",
-                MIN_AVRDUDE_VERSION.0,
-                MIN_AVRDUDE_VERSION.1,
+                "{}",
+                msg.avrdude_too_old
+                    .replace("{raw}", &raw)
+                    .replace("{min}", &min_ver)
             );
         }
         Ok(())
@@ -187,46 +192,41 @@ impl AvrdudeRunner {
 
     /// Lit l'intégralité de la mémoire Flash de l'ATmega2560 et l'enregistre en Intel HEX.
     pub fn read_flash(&self, port: &str, output_hex: &Path) -> Result<()> {
+        let m = crate::i18n::msg();
         if let Some(parent) = output_hex.parent()
             && !parent.as_os_str().is_empty()
         {
             std::fs::create_dir_all(parent).with_context(|| {
-                format!(
-                    "Impossible de créer le répertoire de sauvegarde : {}",
-                    parent.display()
-                )
+                m.avrdude_mkdir_fail
+                    .replace("{path}", &parent.display().to_string())
             })?;
         }
 
         let args = self.build_flash_args(port, 'r', output_hex);
-        println!(
-            "\x1b[33m[!] Lecture Flash en cours (avrdude) — Ne pas fermer le logiciel ni débrancher le câble USB...\x1b[0m"
-        );
+        println!("\x1b[33m{}\x1b[0m", m.avrdude_reading_warn);
         let (status, _stdout, _stderr) =
             run_command_streaming(&self.binary, &args).with_context(|| {
-                format!(
-                    "Échec du lancement d'avrdude en lecture ('{}')",
-                    self.binary.display()
-                )
+                m.avrdude_read_launch_fail
+                    .replace("{bin}", &self.binary.display().to_string())
             })?;
 
         if !status.success() {
             bail!(
-                "avrdude a échoué lors de la lecture Flash (code {:?}).",
-                status.code()
+                "{}",
+                m.avrdude_read_fail_code
+                    .replace("{code}", &format!("{:?}", status.code()))
             );
         }
 
         let meta = std::fs::metadata(output_hex).with_context(|| {
-            format!(
-                "avrdude a terminé sans créer le fichier de sauvegarde attendu : {}",
-                output_hex.display()
-            )
+            m.avrdude_read_missing_file
+                .replace("{path}", &output_hex.display().to_string())
         })?;
         if meta.len() == 0 {
             bail!(
-                "Le fichier de sauvegarde généré par avrdude est vide : {}",
-                output_hex.display()
+                "{}",
+                m.avrdude_read_empty_file
+                    .replace("{path}", &output_hex.display().to_string())
             );
         }
 
@@ -235,34 +235,33 @@ impl AvrdudeRunner {
 
     /// Écrit un fichier Intel HEX en Flash et vérifie la confirmation de relecture (`verified`).
     pub fn write_flash(&self, port: &str, input_hex: &Path) -> Result<()> {
+        let m = crate::i18n::msg();
         if !input_hex.is_file() {
             bail!(
-                "Fichier Intel HEX introuvable pour le flash : {}",
-                input_hex.display()
+                "{}",
+                m.avrdude_hex_not_found
+                    .replace("{path}", &input_hex.display().to_string())
             );
         }
 
         let args = self.build_flash_args(port, 'w', input_hex);
-        println!(
-            "\x1b[33m[!] ATTENTION : Écriture et vérification Flash en cours — NE PAS COUPER L'ALIMENTATION, NE PAS FERMER LE LOGICIEL NI DÉBRANCHER L'USB !\x1b[0m"
-        );
+        println!("\x1b[33m{}\x1b[0m", m.avrdude_writing_warn);
         let (status, stdout, stderr) =
             run_command_streaming(&self.binary, &args).with_context(|| {
-                format!(
-                    "Échec du lancement d'avrdude en écriture ('{}')",
-                    self.binary.display()
-                )
+                m.avrdude_write_launch_fail
+                    .replace("{bin}", &self.binary.display().to_string())
             })?;
 
         if !status.success() {
-            bail!("avrdude a échoué lors du flash (code {:?}).", status.code());
+            bail!(
+                "{}",
+                m.avrdude_write_fail_code
+                    .replace("{code}", &format!("{:?}", status.code()))
+            );
         }
 
         if !output_confirms_verification(&stdout, &stderr) {
-            bail!(
-                "avrdude s'est terminé sans confirmation explicite de vérification ('verified'). \
-                 Contrôlez la sortie ci-dessus."
-            );
+            bail!("{}", m.avrdude_write_no_verified);
         }
 
         Ok(())
@@ -282,8 +281,10 @@ pub fn resolve_avrdude_binary(explicit_path: Option<&Path>) -> Result<PathBuf> {
             return Ok(path.to_path_buf());
         }
         bail!(
-            "Exécutable avrdude introuvable au chemin spécifié : {}",
-            path.display()
+            "{}",
+            crate::i18n::msg()
+                .avrdude_not_found_at_path
+                .replace("{path}", &path.display().to_string())
         );
     }
 

@@ -109,6 +109,7 @@ pub fn load_backup_metadata(hex_path: &Path) -> Result<Option<BackupMetadata>> {
 /// Contrôles structurels transversaux (AVR ATmega2560 + marqueurs vitaux Legrand)
 /// appliqués systématiquement sur tout firmware hors whitelist.
 pub fn verify_avr_legrand_sanity(raw_binary: &[u8]) -> Result<()> {
+    let m = crate::i18n::msg();
     // 1. Protection absolue du bootloader (>= 0x3E000)
     if raw_binary.len() > ATMEGA2560_BOOTLOADER_OFFSET
         && raw_binary[ATMEGA2560_BOOTLOADER_OFFSET..]
@@ -116,9 +117,9 @@ pub fn verify_avr_legrand_sanity(raw_binary: &[u8]) -> Result<()> {
             .any(|&b| b != 0xFF)
     {
         bail!(
-            "Sécurité bootloader : ce .hex contient des octets en zone bootloader (>= 0x{:05X}). \
-             Flash refusé pour protéger le bootloader STK500v2.",
-            ATMEGA2560_BOOTLOADER_OFFSET
+            "{}",
+            m.trust_bootloader_protected
+                .replace("{offset}", &format!("{:05X}", ATMEGA2560_BOOTLOADER_OFFSET))
         );
     }
 
@@ -126,10 +127,11 @@ pub fn verify_avr_legrand_sanity(raw_binary: &[u8]) -> Result<()> {
     let app = strip_bootloader_and_trim_ff(raw_binary);
     if app.len() < MIN_FIRMWARE_APP_SIZE || app.len() > ATMEGA2560_BOOTLOADER_OFFSET {
         bail!(
-            "Taille applicative incohérente pour ATmega2560 Green'up ({} octets, attendu entre {} et {} octets).",
-            app.len(),
-            MIN_FIRMWARE_APP_SIZE,
-            ATMEGA2560_BOOTLOADER_OFFSET
+            "{}",
+            m.trust_invalid_size
+                .replace("{size}", &app.len().to_string())
+                .replace("{min}", &MIN_FIRMWARE_APP_SIZE.to_string())
+                .replace("{max}", &ATMEGA2560_BOOTLOADER_OFFSET.to_string())
         );
     }
 
@@ -137,8 +139,9 @@ pub fn verify_avr_legrand_sanity(raw_binary: &[u8]) -> Result<()> {
     let reset_word = u16::from_le_bytes([app[0], app[1]]);
     if (reset_word & 0xFE0E) != 0x940C {
         bail!(
-            "Table de vecteurs AVR invalide à l'adresse 0x0000 (opcode 0x{reset_word:04X}, instruction JMP ATmega2560 attendue). \
-             Ce fichier ne semble pas être un firmware ATmega2560 valide."
+            "{}",
+            m.trust_invalid_reset_vector
+                .replace("{word}", &format!("{reset_word:04X}"))
         );
     }
 
@@ -146,10 +149,7 @@ pub fn verify_avr_legrand_sanity(raw_binary: &[u8]) -> Result<()> {
     for marker in REQUIRED_LEGRAND_MARKERS {
         if !contains_subslice(app, marker) {
             let label = String::from_utf8_lossy(marker);
-            bail!(
-                "Empreinte Legrand absente : chaîne vitale '{label}' introuvable dans le binaire. \
-                 Flash refusé pour éviter de bloquer la communication série ou l'entrée en bootloader."
-            );
+            bail!("{}", m.trust_missing_marker.replace("{label}", &label));
         }
     }
 
@@ -162,6 +162,7 @@ pub fn precheck_firmware_before_connect(
     raw_binary: &[u8],
     allow_unverified: bool,
 ) -> Result<Option<BackupMetadata>> {
+    let m = crate::i18n::msg();
     if find_whitelisted_official(raw_binary).is_some() {
         return Ok(None);
     }
@@ -175,18 +176,16 @@ pub fn precheck_firmware_before_connect(
         Some(meta) => {
             if meta.size != trimmed.len() || meta.sha256 != trimmed_sha {
                 if allow_unverified {
-                    eprintln!(
-                        "[!] Reçu .meta.json non concordant (fichier modifié/corrompu ?), ignoré car --allow-unverified est actif."
-                    );
+                    eprintln!("{}", m.trust_meta_mismatch_ignored);
                     return Ok(None);
                 }
                 bail!(
-                    "Intégrité compromise : le fichier .hex ne correspond plus à son reçu .meta.json \
-                     (attendu {} octets / {}, obtenu {} octets / {}).",
-                    meta.size,
-                    meta.sha256,
-                    trimmed.len(),
-                    trimmed_sha
+                    "{}",
+                    m.trust_meta_mismatch_err
+                        .replace("{exp_size}", &meta.size.to_string())
+                        .replace("{exp_sha}", &meta.sha256)
+                        .replace("{act_size}", &trimmed.len().to_string())
+                        .replace("{act_sha}", &trimmed_sha)
                 );
             }
             Ok(Some(meta))
@@ -194,10 +193,9 @@ pub fn precheck_firmware_before_connect(
         None => {
             if !allow_unverified {
                 bail!(
-                    "Fichier refusé : binaire absent de la whitelist et aucun reçu .meta.json trouvé à côté de '{}'.\n\
-                     - Seuls les firmwares de la whitelist (Niveau 1) ou vos propres backups avec .meta.json (Niveau 2) sont autorisés.\n\
-                     - Experts CLI uniquement : ajoutez --allow-unverified pour passer en Niveau 3 (avec contrôles AVR/Legrand).",
-                    hex_path.display()
+                    "{}",
+                    m.trust_unapproved_err
+                        .replace("{path}", &hex_path.display().to_string())
                 );
             }
             Ok(None)
@@ -212,6 +210,7 @@ pub fn resolve_trust_with_board<'a>(
     board_info: &BoardInfo,
     allow_unverified: bool,
 ) -> Result<FirmwareTrust<'a>> {
+    let m = crate::i18n::msg();
     if let Some(entry) = find_whitelisted_official(raw_binary) {
         return Ok(FirmwareTrust::Level1Whitelisted(entry));
     }
@@ -226,7 +225,11 @@ pub fn resolve_trust_with_board<'a>(
                 if !allow_unverified {
                     bail!("{mismatch_msg}");
                 }
-                eprintln!("[!] {mismatch_msg} — passage en Niveau 3 (--allow-unverified).");
+                eprintln!(
+                    "{}",
+                    m.trust_level2_fallback
+                        .replace("{msg}", &mismatch_msg.to_string())
+                );
             }
         }
     }
@@ -238,22 +241,23 @@ pub fn resolve_trust_with_board<'a>(
         });
     }
 
-    bail!("Fichier non approuvé par les niveaux de confiance 1 et 2.")
+    bail!("{}", m.trust_not_approved_l1_l2)
 }
 
 fn check_board_hardware_match(meta: &BackupMetadata, board: &BoardInfo) -> Result<()> {
+    let m = crate::i18n::msg();
     let connected_sn = board
         .serial_number
         .as_deref()
         .map(str::trim)
-        .unwrap_or("<inconnu>");
+        .unwrap_or(&m.unknown_value);
 
     if meta.serial_number.trim() != connected_sn {
         bail!(
-            "Fichier refusé (Niveau 2) : ce backup appartient à une autre borne (SN du backup : '{}', borne connectée : '{}').\n\
-             Utilisez --allow-unverified en CLI (Niveau 3) si vous assumez ce flash sur une autre borne.",
-            meta.serial_number,
-            connected_sn
+            "{}",
+            m.trust_sn_mismatch
+                .replace("{meta_sn}", &meta.serial_number)
+                .replace("{board_sn}", connected_sn)
         );
     }
 
@@ -280,8 +284,11 @@ fn check_board_hardware_match(meta: &BackupMetadata, board: &BoardInfo) -> Resul
             && exp.trim() != act.trim()
         {
             bail!(
-                "Fichier refusé (Niveau 2) : identité matérielle '{field}' différente (backup : '{exp}', borne : '{act}').\n\
-                 Utilisez --allow-unverified en CLI (Niveau 3) si vous assumez ce flash."
+                "{}",
+                m.trust_hw_mismatch
+                    .replace("{field}", field)
+                    .replace("{exp}", exp)
+                    .replace("{act}", act)
             );
         }
     }
