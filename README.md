@@ -50,7 +50,7 @@ Never flash opaque bytes onto a 230 V / 32 A EVSE without knowing what they do. 
 
 - **Rust** (2024 edition, `rustc >= 1.85`)
 - **`avrdude` >= 6.3** in `PATH` (or passed via `--avrdude-path`, or placed alongside the executable on Windows)
-- Core protocol & driver crates (`greenup-protocol`, `greenup-driver`) are fetched automatically by Cargo from [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.0.0`).
+- Core protocol & driver crates (`greenup-protocol`, `greenup-driver`) are fetched automatically by Cargo from [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.1.0`).
 
 ---
 

@@ -50,7 +50,7 @@ Il est légitime de ne pas vouloir flasher des octets opaques sur une borne 230 
 
 - **Rust** (édition 2024, `rustc >= 1.85`)
 - **`avrdude` >= 6.3** dans le `PATH` (ou fourni via `--avrdude-path`, ou placé à côté de l'exécutable sous Windows)
-- Les crates protocolaires (`greenup-protocol`, `greenup-driver`) sont récupérées automatiquement par Cargo depuis [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.0.0`).
+- Les crates protocolaires (`greenup-protocol`, `greenup-driver`) sont récupérées automatiquement par Cargo depuis [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.1.0`).
 
 ---
 
