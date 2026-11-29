@@ -22,15 +22,12 @@
 
 ## 🎯 Fonctionnalités clés
 
-- **Zéro code propriétaire redistribué** : Les correctifs open-source sont embarqués sous forme de manifestes JSON différentiels (`patches/*.json`), appliqués localement sur votre propre sauvegarde.
-- **Double verrou cryptographique SHA-256** : Vérification stricte du SHA-256 du firmware source avant patch **et** du binaire reconstruit avant toute écriture en Flash.
-- **Modèle de confiance à 3 niveaux & contrôles AVR/Legrand (`flash`)** :
-  - *Niveau 1 (Whitelist)* : Les firmwares officiels Legrand certifiés (et futurs firmwares custom figés) sont autorisés directement.
-  - *Niveau 2 (Backup local authentifié)* : Chaque dump (`backup` / `install-custom`) génère un reçu `.meta.json` lié au numéro de série de la borne et au SHA-256, permettant de re-flasher votre propre sauvegarde sur cette même borne même si la version n'est pas encore en whitelist.
-  - *Niveau 3 (Mode expert CLI `--allow-unverified`)* : Option CLI explicite (absente du wizard) imposant les contrôles AVR ATmega2560, la protection du bootloader (`< 0x3E000`), la vérification des chaînes UART Legrand vitales et la saisie de `FLASH`.
-- **Sauvegarde automatique horodatée** : Chaque opération `install-custom` crée au préalable un dump de la Flash d'origine dans `./backups/` (ignoré par Git).
-- **Sécurité matérielle & OS** : Refus d'entrer en bootloader si la borne n'est pas au repos (`State:A`, véhicule débranché) et contrôle `/proc/<pid>/fd` sous Linux pour empêcher toute collision série avec un service actif (`greenup-link`, stack Java).
-- **Assistant interactif bilingue (FR / EN)** : Lancez `greenup-flash` sans argument pour obtenir un menu guidé style Clonezilla, ou utilisez les sous-commandes CLI directes.
+- **Zéro code propriétaire redistribué** : Les correctifs open-source sont embarqués sous forme de manifestes JSON différentiels, appliqués localement sur votre propre sauvegarde.
+- **Double verrou cryptographique SHA-256** : Vérification stricte du firmware source avant patch **et** du binaire reconstruit avant toute écriture en Flash.
+- **Uniquement des firmwares vérifiés** : Tout firmware écrit sur la borne est vérifié et contrôlé au préalable (versions officielles connues, vos propres sauvegardes authentifiées, contrôles de cohérence structurelle) afin d'éviter de flasher un logiciel potentiellement corrompu ou malveillant. Le bootloader n'est jamais modifié.
+- **Sauvegarde automatique horodatée** : Chaque opération `install-custom` crée au préalable un dump de la Flash d'origine dans un dossier local `backups/`, accompagné d'un reçu lié à votre borne.
+- **Sécurité matérielle & OS** : Refus d'entrer en bootloader si la borne n'est pas au repos (`State:A`, véhicule débranché) et, sous Linux, détection de tout service déjà en train d'utiliser le port série (`greenup-link`, stack Java) pour éviter les collisions.
+- **Assistant interactif bilingue (FR / EN)** : Lancez `greenup-flash` sans argument pour obtenir un menu guidé, ou utilisez les sous-commandes CLI directes.
 
 ---
 
@@ -46,84 +43,156 @@ Il est légitime de ne pas vouloir flasher des octets opaques sur une borne 230 
 
 ---
 
-## 🛠️ Prérequis & Compilation depuis les sources
+## 📦 Téléchargement & Installation
 
-- **Rust** (édition 2024, `rustc >= 1.85`)
-- **`avrdude` >= 6.3** dans le `PATH` (ou fourni via `--avrdude-path`, ou placé à côté de l'exécutable sous Windows)
-- Les crates protocolaires (`greenup-protocol`, `greenup-driver`) sont récupérées automatiquement par Cargo depuis [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.1.0`).
+### 1. Télécharger le binaire
+
+Les binaires précompilés sont publiés sur la [**page Releases**](https://github.com/BolzaW/greenup-flash/releases). Choisissez l'archive correspondant à votre machine :
+
+| Plateforme | Archive | Usage typique |
+| :--- | :--- | :--- |
+| Windows 64 bits | `greenup-flash-<version>-windows-x64.zip` | La plupart des PC |
+| Windows 32 bits | `greenup-flash-<version>-windows-x86.zip` | Anciens PC 32 bits |
+| Linux x86_64 | `greenup-flash-<version>-linux-x86_64.zip` | PC fixe / portable |
+| Linux ARM 64 bits | `greenup-flash-<version>-linux-aarch64.zip` | Raspberry Pi 3/4/5, Pi Zero 2 W (OS 64 bits) |
+| Linux ARMv7 (legacy) | `greenup-flash-<version>-linux-armv7-legacy.zip` | Anciens Raspberry Pi OS 32 bits (ex. Kit de Communication Legrand) |
+
+Chaque release fournit aussi un fichier `SHA256SUMS.txt` pour vérifier votre téléchargement.
+
+### 2. Dépendance à `avrdude`
+
+`greenup-flash` s'appuie sur [**`avrdude`**](https://github.com/avrdudes/avrdude) (version **6.3 ou supérieure**) pour dialoguer avec le bootloader de la borne.
+
+- **Windows :** `avrdude` est **déjà intégré dans le zip** (à côté de `greenup-flash.exe`). Rien d'autre à installer : décompressez et lancez.
+- **Linux :** installez-le avec votre gestionnaire de paquets, par exemple :
+  ```bash
+  sudo apt install avrdude
+  ```
+  Vous pouvez aussi indiquer un emplacement personnalisé avec `--avrdude-path <CHEMIN>`.
+
+### 3. Raccorder la borne
+
+Raccordez le port USB de la carte de puissance à votre ordinateur (voir l'avertissement de sécurité ci-dessus : **secteur coupé** pour ouvrir la borne et brancher le câble, **capot fermé** pour remettre sous tension).
+
+Sous Linux, votre utilisateur doit avoir accès au port série :
+```bash
+sudo usermod -aG dialout $USER   # puis se déconnecter / reconnecter
+```
+Si `greenup-link` (ou le service Java Legrand) tourne sur la même machine, arrêtez-le d'abord (ex. `sudo systemctl stop greenup-link`) : `greenup-flash` le détecte et refuse de continuer pour éviter toute collision série.
 
 ---
 
-## 🚀 Utilisation (Assistant interactif & CLI)
+## 🚀 Utilisation
+
+`greenup-flash` s'utilise de deux façons : l'**assistant interactif** (recommandé pour la plupart des utilisateurs) ou les **commandes CLI directes**.
+
+### 🧙 Assistant interactif
+
+Lancez le programme sans argument (depuis un terminal : `greenup-flash.exe` sous Windows, `./greenup-flash` sous Linux) :
 
 ```bash
-# Lancer l'assistant interactif bilingue (FR / EN)
-./greenup-flash
-./greenup-flash --lang fr
+./greenup-flash            # langue détectée automatiquement
+./greenup-flash --lang fr  # forcer le français (ou --lang en)
+```
 
-# Afficher l'aide générale
-cargo run -- --help
+Un bandeau affiche les patchs embarqués, l'état d'`avrdude` et le rappel de sécurité, puis un menu permet de choisir une action avec les flèches et `Entrée` :
 
-# Diagnostiquer une borne connectée et vérifier la compatibilité de patch
+| Entrée du menu | Fonction |
+| :--- | :--- |
+| **Installer le firmware custom** | Pipeline guidé complet : lit la borne, sauvegarde le firmware actuel, le met à jour si nécessaire, applique le patch custom et le flashe, avec une confirmation finale avant toute écriture. |
+| **Diagnostiquer la borne** | Lit l'identité, la version du firmware et l'état de la borne, et indique quel patch/mise à jour est compatible. |
+| **Sauvegarder le firmware actuel** | Copie la Flash de la borne dans `./backups/` avec un reçu de vérification. |
+| **Flasher un firmware autorisé** | Écrit sur la borne un fichier `.hex` vérifié. |
+| **Patcher un `.hex` officiel en local** | Applique le patch custom sur un fichier `V01.19.02`, sans borne connectée. |
+| **Mettre à jour un `.hex` officiel en local** | Passe un fichier `V01.17.77` / `V01.18.10` en `V01.19.02`, sans borne connectée. |
+| **Langue** | Bascule entre le français et l'anglais à la volée. |
+
+L'assistant liste les ports série détectés ainsi que les fichiers `.hex` présents dans le dossier courant et dans `./backups/` : vous avez rarement quelque chose à saisir.
+
+### ⌨️ Ligne de commande (CLI)
+
+Toutes les actions de l'assistant sont aussi disponibles en sous-commandes directes (pratique pour les scripts ou une session SSH). Lancez `greenup-flash --help` ou `greenup-flash <commande> --help` pour le détail.
+
+| Commande | Description |
+| :--- | :--- |
+| `info [--port <PORT>]` | Diagnostique la borne et vérifie la compatibilité des patchs. |
+| `backup [--port <PORT>] [--out <FICHIER>]` | Sauvegarde la Flash actuelle dans `./backups/` (ou un fichier choisi) avec son reçu. |
+| `install-custom [--port <PORT>]` | Pipeline complet : info → sauvegarde → mise à jour (si nécessaire) → patch custom → flash → vérification. |
+| `flash <FIRMWARE.hex> [--port <PORT>]` | Flashe un firmware vérifié (version officielle ou votre propre sauvegarde). |
+| `patch <ENTREE.hex> <SORTIE.hex>` | Applique le patch custom en local sur un fichier officiel `V01.19.02`. |
+| `update <ENTREE.hex> <SORTIE.hex>` | Met à jour en local un fichier officiel `V01.17.77` / `V01.18.10` vers `V01.19.02`. |
+
+Options courantes : `--port <PORT>` (ex. `COM3`, `/dev/ttyUSB0` ; auto-détecté si omis), `--avrdude-path <CHEMIN>` et `--lang <fr|en>`.
+
+```bash
+# Diagnostiquer la borne
+greenup-flash info --port /dev/ttyUSB0
+
+# Sauvegarder le firmware actuel
+greenup-flash backup --port /dev/ttyUSB0
+
+# Installer le firmware custom (pipeline guidé, confirmation avant écriture)
+greenup-flash install-custom --port /dev/ttyUSB0
+
+# Restaurer l'une de vos propres sauvegardes
+greenup-flash flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
+
+# Opérations hors-ligne (aucune borne nécessaire)
+greenup-flash update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex
+greenup-flash patch  FirmwareBoardA-V01_19_02.hex patched_v00_11_90.hex
+```
+
+---
+
+## 🛠️ Développement
+
+Pour les contributeurs et toute personne souhaitant compiler depuis les sources.
+
+### Prérequis
+
+- **Rust** (édition 2024, `rustc >= 1.85`)
+- **`avrdude` >= 6.3** dans le `PATH` (ou fourni via `--avrdude-path`) pour dialoguer avec une vraie borne
+- Les crates protocolaires (`greenup-protocol`, `greenup-driver`) sont récupérées automatiquement par Cargo depuis [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.1.0`).
+
+### Compiler & exécuter
+
+```bash
+# Build debug et lancement de l'assistant
+cargo run
+
+# Lancer une sous-commande depuis les sources
 cargo run -- info --port /dev/ttyUSB0
 
-# Sauvegarder la Flash actuelle via le bootloader STK500v2 dans ./backups/
-cargo run -- backup --port /dev/ttyUSB0
-
-# Pipeline complet rigide : info -> bootloader -> backup -> update (si 1.17.77/1.18.10) -> patch custom -> info -> bootloader -> flash
-cargo run -- install-custom --port /dev/ttyUSB0
-
-# Flasher un firmware Intel HEX autorisé (liste blanche ou backup .meta.json vérifié) sur la borne
-cargo run -- flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
-
-# Appliquer un patch custom embarqué en local sur un fichier .hex officiel V01.19.02
-cargo run -- patch FirmwareBoardA-V01_19_02.hex patched_v00_11_90.hex
-
-# Mettre à jour en local un fichier .hex officiel (V01.17.77 ou V01.18.10 -> V01.19.02 via bsdiff embarqué)
-cargo run -- update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex
+# Build release optimisé
+cargo build --release
 ```
 
 ### Cross-compilation pour Raspberry Pi (`aarch64`)
 
 ```bash
+rustup target add aarch64-unknown-linux-gnu
 cargo build --release --target aarch64-unknown-linux-gnu
 ```
+La configuration de l'éditeur de liens se trouve dans [`.cargo/config.toml`](.cargo/config.toml). Les binaires officiels des releases (Linux x86_64 / aarch64 / ARMv7 legacy, Windows x64 / x86) sont construits par le workflow GitHub Actions [`release.yml`](.github/workflows/release.yml) lors de la publication d'un tag `v*`.
 
----
+### Tests & contrôles qualité
 
-## 📂 Structure du dépôt
-
-```text
-greenup-flash/
-├── .cargo/config.toml        # Configuration cross-compilation (aarch64, etc.)
-├── locales/                  # Fichiers de traduction FR / EN embarqués (locales/fr.json, locales/en.json)
-├── patches/                  # Patchs custom JSON et deltas officiels bsdiff embarqués
-├── backups/                  # Sauvegardes locales horodatées (.hex + .meta.json, ignorées par Git)
-├── src/
-│   ├── main.rs               # Point d'entrée
-│   ├── cli.rs                # Définition des arguments et sous-commandes (clap)
-│   ├── wizard.rs             # Assistant interactif guidé à choix multiples (dialoguer)
-│   ├── i18n.rs               # Support bilingue FR / EN
-│   ├── patch.rs              # Chargement, application et double vérification SHA-256
-│   ├── bsdiff_update.rs      # Moteur BSDIFF40 en Rust pur (V01.17.77 / V01.18.10 -> V01.19.02)
-│   ├── whitelist.rs          # Liste blanche SHA-256 des firmwares officiels
-│   ├── firmware_trust.rs     # Confiance à 3 niveaux, reçus .meta.json et contrôles AVR/Legrand
-│   ├── intel_hex.rs          # Décodeur/encodeur Intel HEX (> 64 Ko pour ATmega2560)
-│   ├── avrdude.rs            # Détection, contrôle version >= 6.3 et invocation d'avrdude
-│   ├── auth.rs               # Calcul du jeton de session bootloader (CRC-16 d'identification)
-│   ├── bootloader_debug.rs   # Menu de diagnostic bootloader STK500v2 (--debug)
-│   ├── serial_client.rs      # Client série synchrone + détection de conflit Linux /proc/<pid>/fd
-│   └── commands/             # Implémentation des sous-commandes (info, backup, install-custom, flash, patch, update)
-└── Cargo.toml
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
+Les mêmes trois contrôles sont exécutés à chaque push et pull request via [`ci.yml`](.github/workflows/ci.yml).
 
 ---
 
 ## 🧩 Écosystème
 
-- **`greenup-flash`** *(ce dépôt)* : Utilitaire de sauvegarde, patch sans binaire propriétaire et flashage sécurisé.
+- **`greenup-flash`** *(ce dépôt)* : Utilitaire de sauvegarde, patch sans binaire propriétaire et flashage sécurisé. Il est totalement indépendant et **n'a pas besoin de `greenup-link`** pour fonctionner.
 - **[`greenup-link`](https://github.com/BolzaW/greenup-link)** : Passerelle de supervision sur Raspberry Pi (API REST, MQTT, EVCC, Home Assistant).
-- **`greenup-rapi`** : Firmware alternatif open-source compatible OpenEVSE RAPI.
+
+> [!NOTE]
+> **À propos de `greenup-link` :** pour exploiter pleinement le firmware custom (consigne de courant au `0,1 A`, télémétrie TIC Linky, `TICMode`, etc.), `greenup-link` est recommandé. Il reste **entièrement optionnel** : le firmware custom est parfaitement autonome et rétro-compatible avec les logiciels officiels Legrand.
 
 ---
 

@@ -22,15 +22,12 @@
 
 ## 🎯 Key Features
 
-- **Zero proprietary code redistributed**: Open-source patches are embedded as differential JSON manifests (`patches/*.json`) and applied locally onto your own station dump.
-- **Dual SHA-256 cryptographic lock**: Strict SHA-256 verification of the source firmware before patching **and** of the reconstructed binary before writing to Flash.
-- **3-level trust model & AVR/Legrand sanity checks (`flash`)**:
-  - *Level 1 (Whitelist)*: Verified official Legrand firmwares (and future frozen custom builds) are allowed directly.
-  - *Level 2 (Authenticated local backup)*: Every `backup` / `install-custom` dump creates a `.meta.json` receipt bound to the station's serial number and SHA-256, allowing you to re-flash your own legitimate backup on the same station even if its version isn't whitelisted yet.
-  - *Level 3 (CLI expert `--allow-unverified`)*: Explicit flag outside the wizard with AVR ATmega2560 reset-vector, bootloader-protection (`< 0x3E000`), and vital Legrand UART recovery marker checks plus `FLASH` confirmation.
-- **Automatic timestamped backups**: Every `install-custom` operation dumps the original Flash into `./backups/` first (git-ignored).
-- **Hardware & OS safety**: Refuses to enter bootloader unless the station is completely idle (`State:A`, vehicle unplugged) and checks `/proc/<pid>/fd` on Linux to prevent serial port collisions with background services (`greenup-link`, Java stack).
-- **Bilingual Interactive Wizard (EN / FR)**: Launch `greenup-flash` with no arguments for a guided Clonezilla-style menu, or use direct CLI subcommands.
+- **Zero proprietary code redistributed**: Open-source patches are embedded as differential JSON manifests and applied locally onto your own station dump.
+- **Double SHA-256 cryptographic lock**: Strict verification of the source firmware before patching **and** of the reconstructed binary before writing to Flash.
+- **Verified firmware only**: Every firmware written to the station is checked and controlled beforehand (known official versions, your own authenticated backups, structural sanity checks) to prevent flashing any potentially corrupted or malicious software. The bootloader is never touched.
+- **Automatic timestamped backups**: Every `install-custom` operation first dumps the original Flash into a local `backups/` folder, together with a receipt bound to your station.
+- **Hardware & OS safety**: Refuses to enter the bootloader unless the station is completely idle (`State:A`, vehicle unplugged) and, on Linux, detects any background service already using the serial port (`greenup-link`, Java stack) to prevent collisions.
+- **Bilingual Interactive Wizard (EN / FR)**: Launch `greenup-flash` with no arguments for a guided menu, or use the direct CLI subcommands.
 
 ---
 
@@ -46,84 +43,156 @@ Never flash opaque bytes onto a 230 V / 32 A EVSE without knowing what they do. 
 
 ---
 
-## 🛠️ Prerequisites & Build from Source
+## 📦 Download & Installation
 
-- **Rust** (2024 edition, `rustc >= 1.85`)
-- **`avrdude` >= 6.3** in `PATH` (or passed via `--avrdude-path`, or placed alongside the executable on Windows)
-- Core protocol & driver crates (`greenup-protocol`, `greenup-driver`) are fetched automatically by Cargo from [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.1.0`).
+### 1. Download the binary
+
+Pre-built binaries are published on the [**Releases page**](https://github.com/BolzaW/greenup-flash/releases). Pick the archive matching your machine:
+
+| Platform | Archive | Typical use |
+| :--- | :--- | :--- |
+| Windows 64-bit | `greenup-flash-<version>-windows-x64.zip` | Most PCs |
+| Windows 32-bit | `greenup-flash-<version>-windows-x86.zip` | Older 32-bit PCs |
+| Linux x86_64 | `greenup-flash-<version>-linux-x86_64.zip` | Desktop / laptop |
+| Linux ARM 64-bit | `greenup-flash-<version>-linux-aarch64.zip` | Raspberry Pi 3/4/5, Pi Zero 2 W (64-bit OS) |
+| Linux ARMv7 (legacy) | `greenup-flash-<version>-linux-armv7-legacy.zip` | Older 32-bit Raspberry Pi OS (e.g. Legrand Communication Kit) |
+
+Each release also provides a `SHA256SUMS.txt` file so you can verify your download.
+
+### 2. `avrdude` dependency
+
+`greenup-flash` relies on [**`avrdude`**](https://github.com/avrdudes/avrdude) (version **6.3 or newer**) to talk to the station's bootloader.
+
+- **Windows:** `avrdude` is **already bundled inside the zip** (next to `greenup-flash.exe`). Nothing else to install: just unzip and run.
+- **Linux:** install it with your package manager, for example:
+  ```bash
+  sudo apt install avrdude
+  ```
+  You can also point to a custom location with `--avrdude-path <PATH>`.
+
+### 3. Connect to the station
+
+Connect the power board's USB port to your computer (see the safety warning above: **mains OFF** while opening the unit and plugging the cable, **cover closed** when powering on).
+
+On Linux, your user must be allowed to access the serial port:
+```bash
+sudo usermod -aG dialout $USER   # then log out and back in
+```
+If `greenup-link` (or the Legrand Java service) is running on the same machine, stop it first (e.g. `sudo systemctl stop greenup-link`): `greenup-flash` detects it and refuses to run to avoid serial collisions.
 
 ---
 
-## 🚀 Usage (Interactive Wizard & CLI)
+## 🚀 Usage
+
+`greenup-flash` can be used in two ways: the **interactive wizard** (recommended for most users) or **direct CLI commands**.
+
+### 🧙 Interactive Wizard
+
+Launch the program with no arguments (double-click `greenup-flash.exe` from a terminal, or run `./greenup-flash` on Linux):
 
 ```bash
-# Launch the interactive bilingual wizard (EN / FR)
-./greenup-flash
-./greenup-flash --lang en
+./greenup-flash            # language auto-detected
+./greenup-flash --lang en  # force English (or --lang fr)
+```
 
-# Show CLI help
-cargo run -- --help
+A banner shows the embedded patches, the `avrdude` status and the safety reminder, then a menu lets you pick an action with the arrow keys and `Enter`:
 
-# Diagnose a connected station and check patch compatibility
+| Menu entry | What it does |
+| :--- | :--- |
+| **Install custom firmware** | Full guided pipeline: reads the station, backs up the current firmware, updates it if needed, applies the custom patch and flashes it, with a final confirmation before any write. |
+| **Diagnose station** | Reads the station identity, firmware version and state, and tells you which patch/update is compatible. |
+| **Backup current firmware** | Dumps the station's Flash into `./backups/` with a verification receipt. |
+| **Flash an authorized firmware** | Writes a verified firmware `.hex` file to the station. |
+| **Patch an official `.hex` locally** | Applies the custom patch on a `V01.19.02` file, without any station connected. |
+| **Update an official `.hex` locally** | Upgrades a `V01.17.77` / `V01.18.10` file to `V01.19.02`, without any station connected. |
+| **Language** | Switches between English and French on the fly. |
+
+The wizard lists the serial ports it finds and the `.hex` files available in the current folder and in `./backups/`, so you rarely have to type anything.
+
+### ⌨️ Command Line (CLI)
+
+All wizard actions are also available as direct subcommands (handy for scripts or remote SSH sessions). Run `greenup-flash --help` or `greenup-flash <command> --help` for details.
+
+| Command | Description |
+| :--- | :--- |
+| `info [--port <PORT>]` | Diagnose the station and check patch compatibility. |
+| `backup [--port <PORT>] [--out <FILE>]` | Back up the current Flash into `./backups/` (or a chosen file) with its receipt. |
+| `install-custom [--port <PORT>]` | Full pipeline: info → backup → update (if needed) → custom patch → flash → verification. |
+| `flash <FIRMWARE.hex> [--port <PORT>]` | Flash a verified firmware (official version or your own backup). |
+| `patch <INPUT.hex> <OUTPUT.hex>` | Apply the custom patch locally on an official `V01.19.02` file. |
+| `update <INPUT.hex> <OUTPUT.hex>` | Update an official `V01.17.77` / `V01.18.10` file to `V01.19.02` locally. |
+
+Common options: `--port <PORT>` (e.g. `COM3`, `/dev/ttyUSB0`; auto-detected if omitted), `--avrdude-path <PATH>`, and `--lang <fr|en>`.
+
+```bash
+# Diagnose the station
+greenup-flash info --port /dev/ttyUSB0
+
+# Back up the current firmware
+greenup-flash backup --port /dev/ttyUSB0
+
+# Install the custom firmware (guided pipeline with confirmation before writing)
+greenup-flash install-custom --port /dev/ttyUSB0
+
+# Restore one of your own backups
+greenup-flash flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
+
+# Offline operations (no station needed)
+greenup-flash update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex
+greenup-flash patch  FirmwareBoardA-V01_19_02.hex patched_v00_11_90.hex
+```
+
+---
+
+## 🛠️ Development
+
+For contributors and anyone who wants to build from source.
+
+### Prerequisites
+
+- **Rust** (2024 edition, `rustc >= 1.85`)
+- **`avrdude` >= 6.3** in `PATH` (or passed via `--avrdude-path`) to talk to a real station
+- The core protocol & driver crates (`greenup-protocol`, `greenup-driver`) are fetched automatically by Cargo from [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.1.0`).
+
+### Build & run
+
+```bash
+# Debug build and run the wizard
+cargo run
+
+# Run a subcommand from source
 cargo run -- info --port /dev/ttyUSB0
 
-# Back up the current Flash via STK500v2 bootloader into ./backups/
-cargo run -- backup --port /dev/ttyUSB0
-
-# Full rigid pipeline: info -> bootloader -> backup -> update (if 1.17.77/1.18.10) -> custom patch -> info -> bootloader -> flash
-cargo run -- install-custom --port /dev/ttyUSB0
-
-# Flash a whitelisted firmware (or verified .meta.json backup) directly to the station
-cargo run -- flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
-
-# Apply an embedded custom patch locally on an official V01.19.02 .hex file
-cargo run -- patch FirmwareBoardA-V01_19_02.hex patched_v00_11_90.hex
-
-# Update an official .hex file locally (V01.17.77 or V01.18.10 -> V01.19.02 via embedded bsdiff)
-cargo run -- update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex
+# Optimized release build
+cargo build --release
 ```
 
 ### Cross-compiling for Raspberry Pi (`aarch64`)
 
 ```bash
+rustup target add aarch64-unknown-linux-gnu
 cargo build --release --target aarch64-unknown-linux-gnu
 ```
+Linker settings live in [`.cargo/config.toml`](.cargo/config.toml). The official release binaries (Linux x86_64 / aarch64 / ARMv7 legacy, Windows x64 / x86) are built by the GitHub Actions workflow [`release.yml`](.github/workflows/release.yml) when a `v*` tag is pushed.
 
----
+### Tests & quality checks
 
-## 📂 Repository Layout
-
-```text
-greenup-flash/
-├── .cargo/config.toml        # Cross-compilation linker configuration (aarch64, etc.)
-├── locales/                  # Embedded EN / FR translation files (locales/en.json, locales/fr.json)
-├── patches/                  # Embedded custom JSON patches & official bsdiff deltas
-├── backups/                  # Local timestamped Flash backups (.hex + .meta.json, git-ignored)
-├── src/
-│   ├── main.rs               # Entry point
-│   ├── cli.rs                # CLI arguments & subcommands (clap)
-│   ├── wizard.rs             # Guided multi-choice interactive wizard (dialoguer)
-│   ├── i18n.rs               # Bilingual EN / FR support
-│   ├── patch.rs              # Manifest loading, memory patching & dual SHA-256 verification
-│   ├── bsdiff_update.rs      # Pure-Rust BSDIFF40 updater (V01.17.77 / V01.18.10 -> V01.19.02)
-│   ├── whitelist.rs          # Official Legrand firmware SHA-256 whitelist
-│   ├── firmware_trust.rs     # 3-level trust model, .meta.json receipts & AVR/Legrand sanity checks
-│   ├── intel_hex.rs          # Intel HEX decoder/encoder (> 64 KB for ATmega2560)
-│   ├── avrdude.rs            # avrdude detection, >= 6.3 version check, and execution
-│   ├── auth.rs               # Bootloader session token calculation (CRC-16 hardware ID)
-│   ├── bootloader_debug.rs   # STK500v2 bootloader diagnostic menu (--debug)
-│   ├── serial_client.rs      # Synchronous serial client + Linux /proc/<pid>/fd conflict check
-│   └── commands/             # Subcommand implementations (info, backup, install-custom, flash, patch, update)
-└── Cargo.toml
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
+The same three checks run on every push and pull request through [`ci.yml`](.github/workflows/ci.yml).
 
 ---
 
 ## 🧩 Ecosystem
 
-- **`greenup-flash`** *(this repo)* : Safe backup, zero-proprietary-bytes patching, and flashing utility.
-- **[`greenup-link`](https://github.com/BolzaW/greenup-link)** : Raspberry Pi supervision gateway (REST API, MQTT, EVCC, Home Assistant).
-- **`greenup-rapi`** : Alternative open-source OpenEVSE RAPI-compatible firmware.
+- **`greenup-flash`** *(this repo)*: Safe backup, zero-proprietary-bytes patching, and flashing utility. It is fully independent and **does not need `greenup-link`** to work.
+- **[`greenup-link`](https://github.com/BolzaW/greenup-link)**: Raspberry Pi supervision gateway (REST API, MQTT, EVCC, Home Assistant).
+
+> [!NOTE]
+> **About `greenup-link`:** to take full advantage of the custom firmware (`0.1 A` current setpoints, Linky TIC telemetry, `TICMode`, etc.), `greenup-link` is recommended. It remains **entirely optional**: the custom firmware is fully standalone and stays backward-compatible with the official Legrand software.
 
 ---
 
