@@ -16,12 +16,19 @@
 > - **LOGICIEL LIVRÉ « TEL QUEL » (« AS IS ») :** Conformément à la [licence MIT](LICENSE), ce logiciel et les correctifs associés sont fournis **sans aucune garantie d'aucune sorte**, expresse ou implicite (y compris les garanties de qualité marchande, d'adéquation à un usage particulier, d'absence de défaut ou de sécurité).
 > - **En aucun cas** les auteurs ou contributeurs ne pourront être tenus responsables de tout dommage direct, indirect, matériel, corporel, perte financière, sinistre électrique ou incendie résultant de l'utilisation, de l'incapacité d'utilisation ou de la modification d'un équipement. **Vous assumez l'entière et exclusive responsabilité** de toute opération effectuée sur votre matériel.
 
-> **Utilitaire CLI & assistant interactif multiplateforme en Rust permettant de sauvegarder, patcher en mémoire et flasher en toute sécurité le firmware de la carte de puissance ATmega2560 des bornes Legrand Green'up Premium — sans jamais distribuer d'octet propriétaire Legrand.**
+---
+
+## ❓ Qu'est-ce que greenup-flash ?
+
+**greenup-flash** a été développé en parallèle du projet [`greenup-link`](https://github.com/BolzaW/greenup-link) afin de permettre de **mettre à jour ou de rétrograder le logiciel de l'ATmega2560** de la carte de puissance des bornes de recharge Legrand Green'up Premium, en toute sécurité et depuis n'importe quel ordinateur.
+
+En plus de cela, il permet d'appliquer un **patch correctif sur le code original Legrand** (`V01.19.02` → `V00.11.90`), qui corrige et enrichit le firmware d'origine — voir la [présentation des fonctionnalités](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (en anglais) pour le détail.
 
 ---
 
 ## 🎯 Fonctionnalités clés
 
+- **Patch correctif du logiciel Legrand** : Corrige le décodage TIC Standard du Linky et ajoute de nouvelles fonctions (`About?`, `TICInfo?`, `TICMode`, consigne de courant au `0,1 A`). La liste complète des fonctions modifiées est détaillée dans la [**présentation des fonctionnalités**](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (en anglais).
 - **Zéro code propriétaire redistribué** : Les correctifs open-source sont embarqués sous forme de manifestes JSON différentiels, appliqués localement sur votre propre sauvegarde.
 - **Double verrou cryptographique SHA-256** : Vérification stricte du firmware source avant patch **et** du binaire reconstruit avant toute écriture en Flash.
 - **Uniquement des firmwares vérifiés** : Tout firmware écrit sur la borne est vérifié et contrôlé au préalable (versions officielles connues, vos propres sauvegardes authentifiées, contrôles de cohérence structurelle) afin d'éviter de flasher un logiciel potentiellement corrompu ou malveillant. Le bootloader n'est jamais modifié.

@@ -16,12 +16,19 @@
 > - **PROVIDED "AS IS":** Under the [MIT License](LICENSE), this software and associated patches are provided **without warranty of any kind**, express or implied (including fitness for a particular purpose, safety, or reliability).
 > - Under no circumstances shall the authors or contributors be held liable for any direct, indirect, incidental, or consequential damages (including electrical shock, electrocution, personal injury, fire, property damage, vehicle/battery damage, or loss of warranty). **You assume total and sole responsibility** for any operation performed on your hardware.
 
-> **Cross-platform Rust CLI & interactive wizard to safely back up, patch in memory, and flash the ATmega2560 power board firmware of Legrand Green'up Premium EV charging stations — without ever redistributing any proprietary Legrand bytes.**
+---
+
+## ❓ What is greenup-flash?
+
+**greenup-flash** was developed alongside the [`greenup-link`](https://github.com/BolzaW/greenup-link) project to let you **upgrade or downgrade the software of the ATmega2560** power board of Legrand Green'up Premium EV charging stations, safely and from any computer.
+
+On top of that, it can apply a **corrective patch on top of the original Legrand code** (`V01.19.02` → `V00.11.90`), fixing and extending the stock firmware — see the [feature overview](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) for details.
 
 ---
 
 ## 🎯 Key Features
 
+- **Corrective patch of the Legrand firmware**: Fixes the Linky TIC Standard decoding and adds new functions (`About?`, `TICInfo?`, `TICMode`, `0.1 A` current setpoints). The full list of modified functions is explained in the [**feature overview**](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md).
 - **Zero proprietary code redistributed**: Open-source patches are embedded as differential JSON manifests and applied locally onto your own station dump.
 - **Double SHA-256 cryptographic lock**: Strict verification of the source firmware before patching **and** of the reconstructed binary before writing to Flash.
 - **Verified firmware only**: Every firmware written to the station is checked and controlled beforehand (known official versions, your own authenticated backups, structural sanity checks) to prevent flashing any potentially corrupted or malicious software. The bootloader is never touched.
