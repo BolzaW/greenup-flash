@@ -178,6 +178,7 @@ fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
     println!();
     println!("  {}", style(&msg.banner_safety_1).yellow().bold());
     println!("  {}", style(&msg.banner_safety_2).yellow().bold());
+    println!();
 
     let min_ver = format!("{}.{}", MIN_AVRDUDE_VERSION.0, MIN_AVRDUDE_VERSION.1);
     match check_status(None) {

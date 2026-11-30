@@ -203,6 +203,7 @@ impl AvrdudeRunner {
         }
 
         let args = self.build_flash_args(port, 'r', output_hex);
+        println!();
         println!("\x1b[33m{}\x1b[0m", m.avrdude_reading_warn);
         let (status, _stdout, _stderr) =
             run_command_streaming(&self.binary, &args).with_context(|| {
@@ -245,7 +246,8 @@ impl AvrdudeRunner {
         }
 
         let args = self.build_flash_args(port, 'w', input_hex);
-        println!("\x1b[33m{}\x1b[0m", m.avrdude_writing_warn);
+        println!();
+        println!("\x1b[31;1m{}\x1b[0m", m.avrdude_writing_warn);
         let (status, stdout, stderr) =
             run_command_streaming(&self.binary, &args).with_context(|| {
                 m.avrdude_write_launch_fail
