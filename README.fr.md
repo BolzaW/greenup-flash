@@ -38,28 +38,6 @@ En plus de cela, il permet d'appliquer un **patch correctif sur le code original
 
 ---
 
-## ↩️ Comment revenir en arrière
-
-L'installation du firmware custom n'est **jamais à sens unique**. Dans tous les cas, `greenup-flash` permet de revenir à votre état initial :
-
-- **Restaurer votre sauvegarde :** chaque `install-custom` (et chaque `backup`) enregistre d'abord le firmware d'origine de votre borne dans `./backups/`. Vous pouvez le re-flasher à tout moment avec l'assistant (*Flasher un firmware autorisé*) ou via `greenup-flash flash <votre_sauvegarde.hex>`.
-- **Rétrograder vers une version officielle :** `greenup-flash` peut flasher toute version officielle Legrand connue (à condition de disposer de son fichier `.hex`), ce qui permet de monter ou descendre librement entre les versions officielles.
-- **Les outils Legrand peuvent toujours flasher par-dessus :** le numéro de version custom (`V00.11.90`) a été **volontairement choisi inférieur à toutes les versions officielles**. Ainsi, les logiciels officiels Legrand — l'application Bluetooth **EV Charge** comme le logiciel **KitCom** — considèrent toujours une mise à jour officielle comme plus récente et restent capables de flasher par-dessus le firmware custom.
-
----
-
-## 🔍 Audit de sécurité & Transparence du patch (`V01.19.02` → `V00.11.90`)
-
-Il est légitime de ne pas vouloir flasher des octets opaques sur une borne 230 V / 32 A. L'intégralité du patch custom est documentée et vérifiable indépendamment :
-
-- **97,43 % intact :** Sur les `147 602` octets du firmware officiel `V01.19.02`, **`143 815` octets restent 100 % identiques** — incluant toutes les protections électriques (machine d'état CP/PP IEC 61851-1, pilotage contacteur, détections surintensité/terre, sondes thermiques, watchdog et bootloader STK500v2 `>= 0x3E000`).
-- **Présentation des fonctionnalités (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/FEATURES.md`](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (guide fonctionnel : `About?`, `TICInfo?`, `TICMode:0..4`, consigne `0,1 A` et correctif TIC Standard).
-- **Fiche d'audit complète (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/AUDIT.md`](docs/patches/v01_19_02_to_v00_11_90/AUDIT.md) (empreintes SHA-256, zones intactes, flags `avr-gcc` et commandes `avr-objdump` pour vérifier soi-même).
-- **Cartographie des hooks (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md`](docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md) (les 97 segments du JSON expliqués un par un).
-- **Code source C++ exact :** [`tic_patch.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/tic_patch.cpp), [`custom_commands.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_commands.cpp), [`custom_state.h`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_state.h).
-
----
-
 ## 📦 Téléchargement & Installation
 
 ### 1. Télécharger le binaire
@@ -161,6 +139,16 @@ greenup-flash patch  FirmwareBoardA-V01_19_02.hex patched_v00_11_90.hex
 
 ---
 
+## ↩️ Comment revenir en arrière
+
+L'installation du firmware custom n'est **jamais à sens unique**. Dans tous les cas, `greenup-flash` permet de revenir à votre état initial :
+
+- **Restaurer votre sauvegarde :** chaque `install-custom` (et chaque `backup`) enregistre d'abord le firmware d'origine de votre borne dans `./backups/`. Vous pouvez le re-flasher à tout moment avec l'assistant (*Flasher un firmware autorisé*) ou via `greenup-flash flash <votre_sauvegarde.hex>`.
+- **Rétrograder vers une version officielle :** `greenup-flash` peut flasher toute version officielle Legrand connue (à condition de disposer de son fichier `.hex`), ce qui permet de monter ou descendre librement entre les versions officielles.
+- **Les outils Legrand peuvent toujours flasher par-dessus :** le numéro de version custom (`V00.11.90`) a été **volontairement choisi inférieur à toutes les versions officielles**. Ainsi, les logiciels officiels Legrand — l'application Bluetooth **EV Charge** comme le logiciel **KitCom** — considèrent toujours une mise à jour officielle comme plus récente et restent capables de flasher par-dessus le firmware custom.
+
+---
+
 ## 🛠️ Développement
 
 Pour les contributeurs et toute personne souhaitant compiler depuis les sources.
@@ -200,6 +188,18 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 Les mêmes trois contrôles sont exécutés à chaque push et pull request via [`ci.yml`](.github/workflows/ci.yml).
+
+---
+
+## 🔍 Audit de sécurité & Transparence du patch (`V01.19.02` → `V00.11.90`)
+
+Il est légitime de ne pas vouloir flasher des octets opaques sur une borne 230 V / 32 A. L'intégralité du patch custom est documentée et vérifiable indépendamment :
+
+- **97,43 % intact :** Sur les `147 602` octets du firmware officiel `V01.19.02`, **`143 815` octets restent 100 % identiques** — incluant toutes les protections électriques (machine d'état CP/PP IEC 61851-1, pilotage contacteur, détections surintensité/terre, sondes thermiques, watchdog et bootloader STK500v2 `>= 0x3E000`).
+- **Présentation des fonctionnalités (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/FEATURES.md`](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (guide fonctionnel : `About?`, `TICInfo?`, `TICMode:0..4`, consigne `0,1 A` et correctif TIC Standard).
+- **Fiche d'audit complète (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/AUDIT.md`](docs/patches/v01_19_02_to_v00_11_90/AUDIT.md) (empreintes SHA-256, zones intactes, flags `avr-gcc` et commandes `avr-objdump` pour vérifier soi-même).
+- **Cartographie des hooks (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md`](docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md) (les 97 segments du JSON expliqués un par un).
+- **Code source C++ exact :** [`tic_patch.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/tic_patch.cpp), [`custom_commands.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_commands.cpp), [`custom_state.h`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_state.h).
 
 ---
 

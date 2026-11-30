@@ -38,28 +38,6 @@ On top of that, it can apply a **corrective patch on top of the original Legrand
 
 ---
 
-## ↩️ How to go back
-
-Installing the custom firmware is **never a one-way trip**. In every case, `greenup-flash` lets you return to your initial state:
-
-- **Restore your backup:** every `install-custom` (and every `backup`) first saves your station's original firmware in `./backups/`. You can flash it back at any time with the wizard (*Flash an authorized firmware*) or `greenup-flash flash <your_backup.hex>`.
-- **Downgrade to an official version:** `greenup-flash` can flash any known official Legrand version (provided you have its `.hex` file), so you can freely upgrade or downgrade between official releases.
-- **Legrand tools can always flash over it:** the custom version number (`V00.11.90`) was **deliberately chosen lower than every official version**. Thanks to this, the official Legrand software — the **EV Charge** Bluetooth app as well as the **KitCom** software — always considers an official update newer and remains able to flash over the custom firmware.
-
----
-
-## 🔍 Patch Security Audit & Transparency (`V01.19.02` → `V00.11.90`)
-
-Never flash opaque bytes onto a 230 V / 32 A EVSE without knowing what they do. The custom patch is fully documented and independently auditable:
-
-- **97.43% untouched:** Out of `147,602` bytes in stock `V01.19.02`, **`143,815` bytes remain 100% identical** — including all electrical protection routines (IEC 61851-1 CP/PP state machine, contactor & shunt-trip interlocks, overcurrent/RCD/earth checks, thermal monitoring, watchdog, and the STK500v2 bootloader at `>= 0x3E000`).
-- **Feature Overview:** [`docs/patches/v01_19_02_to_v00_11_90/FEATURES.md`](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (high-level guide to `About?`, `TICInfo?`, `TICMode:0..4`, `0.1 A` `CC:` setpoints, and Linky TIC Standard fix).
-- **Full Audit Report:** [`docs/patches/v01_19_02_to_v00_11_90/AUDIT.md`](docs/patches/v01_19_02_to_v00_11_90/AUDIT.md) (cryptographic hashes, untouched subsystem guarantees, compiler flags, and `avr-objdump` verification commands).
-- **Hook & Segment Map:** [`docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md`](docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md) (every single one of the 97 JSON segments accounted for).
-- **Exact C++ Source Code:** [`tic_patch.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/tic_patch.cpp), [`custom_commands.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_commands.cpp), [`custom_state.h`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_state.h).
-
----
-
 ## 📦 Download & Installation
 
 ### 1. Download the binary
@@ -161,6 +139,16 @@ greenup-flash patch  FirmwareBoardA-V01_19_02.hex patched_v00_11_90.hex
 
 ---
 
+## ↩️ How to go back
+
+Installing the custom firmware is **never a one-way trip**. In every case, `greenup-flash` lets you return to your initial state:
+
+- **Restore your backup:** every `install-custom` (and every `backup`) first saves your station's original firmware in `./backups/`. You can flash it back at any time with the wizard (*Flash an authorized firmware*) or `greenup-flash flash <your_backup.hex>`.
+- **Downgrade to an official version:** `greenup-flash` can flash any known official Legrand version (provided you have its `.hex` file), so you can freely upgrade or downgrade between official releases.
+- **Legrand tools can always flash over it:** the custom version number (`V00.11.90`) was **deliberately chosen lower than every official version**. Thanks to this, the official Legrand software — the **EV Charge** Bluetooth app as well as the **KitCom** software — always considers an official update newer and remains able to flash over the custom firmware.
+
+---
+
 ## 🛠️ Development
 
 For contributors and anyone who wants to build from source.
@@ -200,6 +188,18 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 The same three checks run on every push and pull request through [`ci.yml`](.github/workflows/ci.yml).
+
+---
+
+## 🔍 Patch Security Audit & Transparency (`V01.19.02` → `V00.11.90`)
+
+Never flash opaque bytes onto a 230 V / 32 A EVSE without knowing what they do. The custom patch is fully documented and independently auditable:
+
+- **97.43% untouched:** Out of `147,602` bytes in stock `V01.19.02`, **`143,815` bytes remain 100% identical** — including all electrical protection routines (IEC 61851-1 CP/PP state machine, contactor & shunt-trip interlocks, overcurrent/RCD/earth checks, thermal monitoring, watchdog, and the STK500v2 bootloader at `>= 0x3E000`).
+- **Feature Overview:** [`docs/patches/v01_19_02_to_v00_11_90/FEATURES.md`](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (high-level guide to `About?`, `TICInfo?`, `TICMode:0..4`, `0.1 A` `CC:` setpoints, and Linky TIC Standard fix).
+- **Full Audit Report:** [`docs/patches/v01_19_02_to_v00_11_90/AUDIT.md`](docs/patches/v01_19_02_to_v00_11_90/AUDIT.md) (cryptographic hashes, untouched subsystem guarantees, compiler flags, and `avr-objdump` verification commands).
+- **Hook & Segment Map:** [`docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md`](docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md) (every single one of the 97 JSON segments accounted for).
+- **Exact C++ Source Code:** [`tic_patch.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/tic_patch.cpp), [`custom_commands.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_commands.cpp), [`custom_state.h`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_state.h).
 
 ---
 
