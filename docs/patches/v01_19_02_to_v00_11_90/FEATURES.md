@@ -91,12 +91,14 @@ On stock firmware, enabling the Linky TIC input couples two behaviors together: 
 
 ---
 
-## 4. High-Resolution 0.1 A Current Setpoint (`CC:xx.y` & `CC?`)
+## 4. High-Resolution 0.1 A Current Setpoint & Lower `6.0 A` Minimum (`CC:xx.y` & `CC?`)
 
 ### What it does
-The stock Legrand firmware only accepts integer-ampere setpoints (`6 A`, `7 A`, `8 A`, ...), which corresponds to coarse ~230 W steps in single-phase (or ~690 W steps in three-phase).
+The stock Legrand firmware only accepts integer-ampere setpoints (`8 A`, `9 A`, `10 A`, ...), which corresponds to coarse ~230 W steps in single-phase (or ~690 W steps in three-phase). Furthermore, it enforces a conservative minimum charging floor of **`7–8 A` in single-phase** and **`13 A` in three-phase** (~9 kW!).
 
-`V00.11.90` upgrades the Control Pilot (`IEC 61851-1`) PWM generator (`Timer3` on `OC3A`) to **16-bit Fast PWM at an exact `1,000.0 Hz`**, enabling **`0.1 A` current-setpoint resolution** (~23 W steps in single-phase / ~69 W in three-phase). This allows much tighter tracking of solar production and dynamic load balancing.
+`V00.11.90` improves both granularity and minimum power:
+- **`0.1 A` resolution:** Upgrades the Control Pilot (`IEC 61851-1`) PWM generator (`Timer3` on `OC3A`) to **16-bit Fast PWM at an exact `1,000.0 Hz`**, enabling **`0.1 A` current-setpoint resolution** (~23 W steps in single-phase / ~69 W in three-phase) for much tighter solar-surplus tracking and dynamic load balancing.
+- **Lower `6.0 A` minimum floor (single- & three-phase):** Lowers the minimum charging current floor to the **IEC 61851-1 normative minimum of `6.0 A`** (`10.0%` duty cycle) in **both single-phase and three-phase** (down from `7–8 A` in single-phase and `13 A` in three-phase). This unlocks low-power charging down to ~1.38 kW in single-phase and ~4.1 kW in three-phase.
 
 ### Usage
 - **Set current (`CC:`):** accepts both legacy integers and `0.1 A` decimals (`.` or `,` separator) from `0.0` to `63.0 A`:
@@ -128,7 +130,7 @@ Fractional setpoints **never** bypass hardware or normative safety limits. The e
 - Active Linky TIC load-shedding limit (when enabled),
 - DIP switch / Modbus / calendar / supervisor `CC:` limit,
 
-and the Control Pilot PWM output is strictly clamped to the **IEC 61851-1 minimum floor of `6.0 A` (`10.0%` duty cycle)**.
+and the Control Pilot PWM output is strictly clamped to the **IEC 61851-1 normative minimum floor of `6.0 A` (`10.0%` duty cycle)** in both single-phase and three-phase.
 
 ---
 
