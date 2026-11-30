@@ -38,6 +38,16 @@ On top of that, it can apply a **corrective patch on top of the original Legrand
 
 ---
 
+## ↩️ How to go back
+
+Installing the custom firmware is **never a one-way trip**. In every case, `greenup-flash` lets you return to your initial state:
+
+- **Restore your backup:** every `install-custom` (and every `backup`) first saves your station's original firmware in `./backups/`. You can flash it back at any time with the wizard (*Flash an authorized firmware*) or `greenup-flash flash <your_backup.hex>`.
+- **Downgrade to an official version:** `greenup-flash` can flash any known official Legrand version (provided you have its `.hex` file), so you can freely upgrade or downgrade between official releases.
+- **Legrand tools can always flash over it:** the custom version number (`V00.11.90`) was **deliberately chosen lower than every official version**. Thanks to this, the official Legrand software — the **EV Charge** Bluetooth app as well as the **KitCom** software — always considers an official update newer and remains able to flash over the custom firmware.
+
+---
+
 ## 🔍 Patch Security Audit & Transparency (`V01.19.02` → `V00.11.90`)
 
 Never flash opaque bytes onto a 230 V / 32 A EVSE without knowing what they do. The custom patch is fully documented and independently auditable:

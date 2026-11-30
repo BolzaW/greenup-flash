@@ -38,6 +38,16 @@ En plus de cela, il permet d'appliquer un **patch correctif sur le code original
 
 ---
 
+## ↩️ Comment revenir en arrière
+
+L'installation du firmware custom n'est **jamais à sens unique**. Dans tous les cas, `greenup-flash` permet de revenir à votre état initial :
+
+- **Restaurer votre sauvegarde :** chaque `install-custom` (et chaque `backup`) enregistre d'abord le firmware d'origine de votre borne dans `./backups/`. Vous pouvez le re-flasher à tout moment avec l'assistant (*Flasher un firmware autorisé*) ou via `greenup-flash flash <votre_sauvegarde.hex>`.
+- **Rétrograder vers une version officielle :** `greenup-flash` peut flasher toute version officielle Legrand connue (à condition de disposer de son fichier `.hex`), ce qui permet de monter ou descendre librement entre les versions officielles.
+- **Les outils Legrand peuvent toujours flasher par-dessus :** le numéro de version custom (`V00.11.90`) a été **volontairement choisi inférieur à toutes les versions officielles**. Ainsi, les logiciels officiels Legrand — l'application Bluetooth **EV Charge** comme le logiciel **KitCom** — considèrent toujours une mise à jour officielle comme plus récente et restent capables de flasher par-dessus le firmware custom.
+
+---
+
 ## 🔍 Audit de sécurité & Transparence du patch (`V01.19.02` → `V00.11.90`)
 
 Il est légitime de ne pas vouloir flasher des octets opaques sur une borne 230 V / 32 A. L'intégralité du patch custom est documentée et vérifiable indépendamment :
