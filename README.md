@@ -24,6 +24,10 @@
 
 On top of that, it can apply a **corrective patch on top of the original Legrand code** (`V01.19.02` → `V00.11.90`), fixing and extending the stock firmware — see the [feature overview](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) for details.
 
+<p align="center">
+  <img src="docs/images/screenshot_v1.0.0.webp" alt="greenup-flash v1.0.0 interactive wizard" width="700">
+</p>
+
 ---
 
 ## 🎯 Key Features
@@ -67,7 +71,11 @@ Each release also provides a `SHA256SUMS.txt` file so you can verify your downlo
 
 ### 3. Connect to the station
 
-Connect the power board's USB port to your computer (see the safety warning above: **mains OFF** while opening the unit and plugging the cable, **cover closed** when powering on).
+Connect the power board's **USB Type-A port** (located on the lower-left edge of the power board, between the DIN terminals and the current transformer) to your computer (see the safety warning above: **mains OFF** while opening the unit and plugging the cable, **cover closed** when powering on).
+
+<p align="center">
+  <img src="docs/images/usb_port_location.webp" alt="USB Type-A port location inside the Legrand Green'up Premium wallbox" width="700">
+</p>
 
 On Linux, your user must be allowed to access the serial port:
 ```bash

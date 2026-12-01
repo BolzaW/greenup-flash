@@ -24,6 +24,10 @@
 
 En plus de cela, il permet d'appliquer un **patch correctif sur le code original Legrand** (`V01.19.02` → `V00.11.90`), qui corrige et enrichit le firmware d'origine — voir la [présentation des fonctionnalités](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (en anglais) pour le détail.
 
+<p align="center">
+  <img src="docs/images/screenshot_v1.0.0.webp" alt="Assistant interactif greenup-flash v1.0.0" width="700">
+</p>
+
 ---
 
 ## 🎯 Fonctionnalités clés
@@ -67,7 +71,11 @@ Chaque release fournit aussi un fichier `SHA256SUMS.txt` pour vérifier votre t�
 
 ### 3. Raccorder la borne
 
-Raccordez le port USB de la carte de puissance à votre ordinateur (voir l'avertissement de sécurité ci-dessus : **secteur coupé** pour ouvrir la borne et brancher le câble, **capot fermé** pour remettre sous tension).
+Raccordez le **port USB Type-A** de la carte de puissance (situé sur le bord inférieur gauche de la carte, entre les borniers DIN et le tore de courant) à votre ordinateur (voir l'avertissement de sécurité ci-dessus : **secteur coupé** pour ouvrir la borne et brancher le câble, **capot fermé** pour remettre sous tension).
+
+<p align="center">
+  <img src="docs/images/usb_port_location.webp" alt="Localisation du port USB Type-A dans la borne Legrand Green'up Premium" width="700">
+</p>
 
 Sous Linux, votre utilisateur doit avoir accès au port série :
 ```bash
