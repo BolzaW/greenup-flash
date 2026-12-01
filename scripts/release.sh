@@ -44,7 +44,7 @@ set_project_version() {
 
     # 2. Update greenup-flash package in Cargo.lock
     if [[ -f "$REPO_ROOT/Cargo.lock" ]]; then
-        python3 -c '
+        python3 - "$REPO_ROOT/Cargo.lock" "$new_ver" <<'PYEOF'
 import re, sys
 path, new_ver = sys.argv[1], sys.argv[2]
 with open(path, "r", encoding="utf-8") as f:
@@ -56,7 +56,7 @@ content = re.sub(
 )
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write(content)
-' "$REPO_ROOT/Cargo.lock" "$new_ver"
+PYEOF
     fi
 }
 
