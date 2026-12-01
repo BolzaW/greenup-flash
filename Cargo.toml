@@ -1,6 +1,6 @@
 [package]
 name = "greenup-flash"
-version = "0.1.0-dev"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 description = "Safe firmware backup, in-memory differential patching, and flashing CLI for Legrand Green'up Premium EVSE (ATmega2560)"
