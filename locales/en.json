@@ -18,6 +18,7 @@
   "menu_info": "Diagnose station and check compatibility (info)",
   "menu_backup": "Backup current station firmware (backup)",
   "menu_flash": "Flash an authorized firmware to station (flash)",
+  "menu_rescue": "[EMERGENCY] Recover a bricked station at boot (rescue)",
   "menu_patch": "Patch an official V01.19.02 .hex file locally (patch)",
   "menu_update": "Update an official .hex file (1.17.77 / 1.18.10 -> 1.19.02) locally (update)",
   "menu_language": "Language / Langue (current: English -> switch to Français)",
@@ -32,6 +33,7 @@
   "cancelled": "Operation cancelled.",
   "install_custom_cancelled": "Custom firmware installation cancelled by user.",
   "flash_cancelled": "Flash cancelled by user.",
+  "rescue_cancelled": "Rescue cancelled by user.",
   "selection_cancelled": "Selection cancelled",
 
   "backup_confirm": "Start Flash backup from '{port}' into ./{dir}/?",
@@ -164,6 +166,16 @@
   "flash_waiting_reboot": "[*] Waiting for station reboot...",
   "flash_done": "[+] Flash succeeded! Active version: {ver}",
   "flash_done_about": "    Credits: {about}",
+
+  "rescue_summary_title": "Summary before emergency recovery (rescue):",
+  "rescue_summary_note": "  - Mode         : Direct cold-boot bootloader catch (no UpdateAuth, 5 s boot window)",
+  "rescue_confirm": "WARNING: Rescue mode cannot verify State:A before flashing. With vehicle unplugged and cover closed, confirm you want to continue?",
+  "rescue_level2_ok": "[+] Level 2 (Verified backup, offline mode): Valid .meta.json receipt (station serial number cannot be checked in rescue mode).",
+  "rescue_instructions": "[!] RESCUE MODE ACTIVE (port {port}, timeout {secs} s):\n    1. Make sure any vehicle is unplugged and the station cover is CLOSED.\n    2. Turn OFF the station circuit breaker (if not already off), wait 5 s, then turn it ON now.\n    3. The front green LEDs will light up as soon as the bootloader is caught.",
+  "rescue_waiting_spinner": "Waiting for STK500v2 bootloader on {port} (power-cycle the station)...",
+  "rescue_caught": "[+] STK500v2 bootloader caught ({sig})! Starting flash immediately...",
+  "rescue_timeout": "No STK500v2 bootloader detected on '{port}' within {secs} s. Check the serial port and try again by power-cycling the breaker.",
+  "rescue_done": "[+] Emergency recovery (rescue) succeeded! Active version: {ver}",
 
   "spinner_probe": "Reading station information...",
   "spinner_wait_probe": "Waiting for reboot and reading station information...",

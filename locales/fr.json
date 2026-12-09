@@ -18,6 +18,7 @@
   "menu_info": "Diagnostiquer la borne et vérifier la compatibilité (info)",
   "menu_backup": "Sauvegarder le firmware actuel de la borne (backup)",
   "menu_flash": "Flasher un firmware autorisé sur la borne (flash)",
+  "menu_rescue": "[URGENCE] Récupérer une borne bloquée au démarrage (rescue)",
   "menu_patch": "Patcher un fichier .hex officiel V01.19.02 en local (patch)",
   "menu_update": "Mettre à jour un fichier .hex officiel (1.17.77 / 1.18.10 -> 1.19.02) en local (update)",
   "menu_language": "Langue / Language (actuel : Français -> passer en English)",
@@ -32,6 +33,7 @@
   "cancelled": "Opération annulée.",
   "install_custom_cancelled": "Installation custom annulée par l'utilisateur.",
   "flash_cancelled": "Flash annulé par l'utilisateur.",
+  "rescue_cancelled": "Récupération (rescue) annulée par l'utilisateur.",
   "selection_cancelled": "Sélection annulée",
 
   "backup_confirm": "Lancer la sauvegarde de la Flash sur '{port}' dans ./{dir}/ ?",
@@ -164,6 +166,16 @@
   "flash_waiting_reboot": "[*] Attente du redémarrage de la borne...",
   "flash_done": "[+] Flash réussi ! Version active : {ver}",
   "flash_done_about": "    Crédits : {about}",
+
+  "rescue_summary_title": "Récapitulatif avant récupération d'urgence (rescue) :",
+  "rescue_summary_note": "  - Mode         : Accroche directe du bootloader au démarrage (sans UpdateAuth, fenêtre 5 s)",
+  "rescue_confirm": "ATTENTION : Le mode rescue ne peut pas vérifier State:A avant écriture. Véhicule débranché et capot fermé, confirmez-vous vouloir continuer ?",
+  "rescue_level2_ok": "[+] Niveau 2 (Backup intègre, mode hors-ligne) : Reçu .meta.json valide (numéro de série borne non vérifiable en mode rescue).",
+  "rescue_instructions": "[!] MODE RESCUE ACTIF (port {port}, timeout {secs} s) :\n    1. Vérifiez que tout véhicule est débranché et que le capot de la borne est FERMÉ.\n    2. Coupez le disjoncteur de la borne (si ce n'est pas déjà fait), attendez 5 s, puis RÉARMEZ-LE maintenant.\n    3. Les voyants verts s'allumeront dès que le bootloader sera accroché.",
+  "rescue_waiting_spinner": "En attente du bootloader STK500v2 sur {port} (remettez le courant)...",
+  "rescue_caught": "[+] Bootloader STK500v2 accroché ({sig}) ! Lancement immédiat du flash...",
+  "rescue_timeout": "Aucun bootloader STK500v2 détecté sur '{port}' dans le délai de {secs} s. Vérifiez le port série et réessayez en coupant/remettant le disjoncteur.",
+  "rescue_done": "[+] Récupération (rescue) réussie ! Version active : {ver}",
 
   "spinner_probe": "Lecture des informations de la borne...",
   "spinner_wait_probe": "Attente du redémarrage et lecture des informations...",

@@ -203,6 +203,37 @@ pub fn precheck_firmware_before_connect(
     }
 }
 
+/// Finalise la décision de confiance hors-ligne (mode `rescue`, sans identité borne lue sur UART).
+///
+/// - Niveau 1 (Whitelist) : autorisé directement.
+/// - Niveau 2 (Backup `.meta.json` intègre + contrôles AVR/Legrand OK) : autorisé sans recoupement SN.
+/// - Niveau 3 (`--allow-unverified`) : autorisé après contrôles AVR/Legrand et confirmation `FLASH`.
+pub fn resolve_trust_offline<'a>(
+    raw_binary: &[u8],
+    verified_meta: Option<BackupMetadata>,
+    allow_unverified: bool,
+) -> Result<FirmwareTrust<'a>> {
+    let m = crate::i18n::msg();
+    if let Some(entry) = find_whitelisted_official(raw_binary) {
+        return Ok(FirmwareTrust::Level1Whitelisted(entry));
+    }
+
+    if let Some(meta) = verified_meta {
+        return Ok(FirmwareTrust::Level2VerifiedBackup(meta));
+    }
+
+    if allow_unverified {
+        let trimmed = strip_bootloader_and_trim_ff(raw_binary);
+        let trimmed_sha = sha256_hex(trimmed);
+        return Ok(FirmwareTrust::Level3UnverifiedExpert {
+            size: trimmed.len(),
+            sha256: trimmed_sha,
+        });
+    }
+
+    bail!("{}", m.trust_not_approved_l1_l2)
+}
+
 /// Finalise la décision de confiance (Niveaux 1, 2 ou 3) une fois l'identité de la borne lue sur UART.
 pub fn resolve_trust_with_board<'a>(
     raw_binary: &[u8],
@@ -410,6 +441,19 @@ mod tests {
         let mut tampered = fw.clone();
         tampered[5000] ^= 0xFF;
         assert!(precheck_firmware_before_connect(&hex_path, &tampered, false).is_err());
+
+        // Offline trust resolution (rescue mode)
+        let loaded_again = precheck_firmware_before_connect(&hex_path, &fw, false)
+            .unwrap()
+            .expect("meta present");
+        let offline_l2 = resolve_trust_offline(&fw, Some(loaded_again), false).unwrap();
+        assert!(matches!(offline_l2, FirmwareTrust::Level2VerifiedBackup(_)));
+        assert!(resolve_trust_offline(&fw, None, false).is_err());
+        let offline_l3 = resolve_trust_offline(&fw, None, true).unwrap();
+        assert!(matches!(
+            offline_l3,
+            FirmwareTrust::Level3UnverifiedExpert { .. }
+        ));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

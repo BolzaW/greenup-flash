@@ -122,6 +122,7 @@ All wizard actions are also available as direct subcommands (handy for scripts o
 | `backup [--port <PORT>] [--out <FILE>]` | Back up the current Flash into `./backups/` (or a chosen file) with its receipt. |
 | `install-custom [--port <PORT>]` | Full pipeline: info → backup → update (if needed) → custom patch → flash → verification. |
 | `flash <FIRMWARE.hex> [--port <PORT>]` | Flash a verified firmware (official version or your own backup). |
+| `rescue <FILE.hex>` | **Emergency recovery:** catches the STK500v2 bootloader at cold boot (5 s window, no `UpdateAuth`) and flashes an official firmware or verified backup. |
 | `patch <INPUT.hex> <OUTPUT.hex>` | Apply the custom patch locally on an official `V01.19.02` file. |
 | `update <INPUT.hex> <OUTPUT.hex>` | Update an official `V01.17.77` / `V01.18.10` file to `V01.19.02` locally. |
 
@@ -139,6 +140,9 @@ greenup-flash install-custom --port /dev/ttyUSB0
 
 # Restore one of your own backups
 greenup-flash flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
+
+# Emergency recovery of a bricked station (power-cycle breaker when prompted)
+greenup-flash rescue ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
 
 # Offline operations (no station needed)
 greenup-flash update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex

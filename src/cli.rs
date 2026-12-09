@@ -80,6 +80,28 @@ pub enum Commands {
         allow_unverified: bool,
     },
 
+    /// [URGENCE] Attrape le bootloader STK500v2 au démarrage à froid (disjoncteur OFF->ON) et flashe sans UpdateAuth
+    Rescue {
+        /// Chemin du fichier .hex autorisé à flasher (officiel ou backup .meta.json)
+        firmware_hex: PathBuf,
+
+        /// Port série de la borne (ex: COM3, /dev/ttyUSB0). Auto-détecté si omis.
+        #[arg(short, long)]
+        port: Option<String>,
+
+        /// Durée maximale d'attente du bootloader au démarrage, en secondes (défaut : 60)
+        #[arg(long, default_value_t = 60)]
+        timeout: u64,
+
+        /// Chemin explicite vers l'exécutable avrdude
+        #[arg(long)]
+        avrdude_path: Option<PathBuf>,
+
+        /// [EXPERT CLI] Autorise le flash d'un binaire hors whitelist/sans .meta.json (après contrôles AVR/Legrand et confirmation explicite)
+        #[arg(long)]
+        allow_unverified: bool,
+    },
+
     /// Applique en local un patch custom embarqué sur un fichier Intel HEX V01.19.02 sans borne connectée
     Patch {
         /// Fichier Intel HEX officiel V01.19.02 en entrée

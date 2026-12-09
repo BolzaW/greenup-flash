@@ -14,8 +14,8 @@ use crate::bootloader_debug;
 use crate::bsdiff_update::{OFFICIAL_UPDATE_PATCHES, OfficialUpdatePatch};
 use crate::cli::{Cli, Commands};
 use crate::firmware_trust::{
-    FirmwareTrust, precheck_firmware_before_connect, resolve_trust_with_board,
-    write_backup_metadata,
+    FirmwareTrust, precheck_firmware_before_connect, resolve_trust_offline,
+    resolve_trust_with_board, write_backup_metadata,
 };
 use crate::i18n::{self, Lang, Messages};
 use crate::intel_hex::{encode_intel_hex, read_intel_hex_file, strip_bootloader_and_trim_ff};
@@ -56,6 +56,19 @@ pub async fn run(cli: Cli) -> Result<()> {
         } => run_flash(
             &firmware_hex,
             port.as_deref(),
+            avrdude_path.as_deref(),
+            allow_unverified,
+        ),
+        Commands::Rescue {
+            firmware_hex,
+            port,
+            timeout,
+            avrdude_path,
+            allow_unverified,
+        } => run_rescue(
+            &firmware_hex,
+            port.as_deref(),
+            Duration::from_secs(timeout.max(5)),
             avrdude_path.as_deref(),
             allow_unverified,
         ),
@@ -634,6 +647,111 @@ pub fn run_flash(
         .map(normalize_version)
         .unwrap_or_else(|| m.not_received.clone());
     println!("{}", m.flash_done.replace("{ver}", &active_ver));
+    if let Some(about) = post_info.about.as_deref().filter(|s| !s.is_empty()) {
+        println!("{}", m.flash_done_about.replace("{about}", about));
+    }
+
+    Ok(())
+}
+
+pub fn run_rescue(
+    firmware_hex: &Path,
+    requested_port: Option<&str>,
+    timeout: Duration,
+    avrdude_path: Option<&Path>,
+    allow_unverified: bool,
+) -> Result<()> {
+    let m = i18n::msg();
+    let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
+
+    println!(
+        "{}",
+        m.flash_validating
+            .replace("{path}", &firmware_hex.display().to_string())
+    );
+    let raw = read_intel_hex_file(firmware_hex)?;
+    let actual_sha = sha256_hex(&raw);
+    println!(
+        "{}",
+        m.flash_size_sha
+            .replace("{size}", &raw.len().to_string())
+            .replace("{sha}", &actual_sha)
+    );
+
+    let prechecked_meta = precheck_firmware_before_connect(firmware_hex, &raw, allow_unverified)?;
+    let trust = resolve_trust_offline(&raw, prechecked_meta, allow_unverified)?;
+    match &trust {
+        FirmwareTrust::Level1Whitelisted(official) => {
+            println!(
+                "{}",
+                m.flash_level1_ok
+                    .replace("{ver}", official.version)
+                    .replace("{size}", &official.size.to_string())
+            );
+        }
+        FirmwareTrust::Level2VerifiedBackup(meta) => {
+            println!("{}", m.rescue_level2_ok);
+            println!(
+                "{}",
+                m.flash_level2_details
+                    .replace("{sn}", &meta.serial_number)
+                    .replace(
+                        "{ver}",
+                        meta.software_version.as_deref().unwrap_or(&m.unknown_value)
+                    )
+                    .replace("{created}", &meta.created_at)
+            );
+            println!("{}", m.flash_level2_sanity);
+        }
+        FirmwareTrust::Level3UnverifiedExpert { size, sha256 } => {
+            println!(
+                "{}",
+                m.flash_level3_warn
+                    .replace("{size}", &size.to_string())
+                    .replace("{sha}", sha256)
+            );
+            if !std::io::stdin().is_terminal() {
+                bail!("{}", m.flash_level3_tty_required);
+            }
+            let confirmation: String = Input::new()
+                .with_prompt(&m.flash_level3_prompt)
+                .interact_text()?;
+            if confirmation.trim() != "FLASH" {
+                bail!("{}", m.flash_level3_aborted);
+            }
+        }
+    }
+
+    let target_port = resolve_target_port(requested_port)?;
+
+    println!();
+    println!(
+        "{}",
+        m.rescue_instructions
+            .replace("{port}", &target_port)
+            .replace("{secs}", &timeout.as_secs().to_string())
+    );
+
+    let sig = with_spinner(
+        &m.rescue_waiting_spinner.replace("{port}", &target_port),
+        || bootloader_debug::catch_bootloader_on_boot(&target_port, timeout),
+    )?;
+    println!("{}", m.rescue_caught.replace("{sig}", &sig));
+
+    println!("{}", m.flash_writing);
+    avrdude.write_flash(&target_port, firmware_hex)?;
+
+    println!("{}", m.flash_waiting_reboot);
+    let (post_session, post_info) =
+        wait_and_probe_with_spinner(&target_port, Duration::from_secs(12))?;
+    drop(post_session);
+
+    let active_ver = post_info
+        .software_version
+        .as_deref()
+        .map(normalize_version)
+        .unwrap_or_else(|| m.not_received.clone());
+    println!("{}", m.rescue_done.replace("{ver}", &active_ver));
     if let Some(about) = post_info.about.as_deref().filter(|s| !s.is_empty()) {
         println!("{}", m.flash_done_about.replace("{about}", about));
     }

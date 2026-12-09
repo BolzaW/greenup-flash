@@ -122,6 +122,7 @@ Toutes les actions de l'assistant sont aussi disponibles en sous-commandes direc
 | `backup [--port <PORT>] [--out <FICHIER>]` | Sauvegarde la Flash actuelle dans `./backups/` (ou un fichier choisi) avec son reçu. |
 | `install-custom [--port <PORT>]` | Pipeline complet : info → sauvegarde → mise à jour (si nécessaire) → patch custom → flash → vérification. |
 | `flash <FIRMWARE.hex> [--port <PORT>]` | Flashe un firmware vérifié (version officielle ou votre propre sauvegarde). |
+| `rescue <FICHIER.hex>` | **Récupération d'urgence :** accroche le bootloader STK500v2 au démarrage à froid (fenêtre de 5 s, sans `UpdateAuth`) et flashe un firmware officiel ou un backup vérifié. |
 | `patch <ENTREE.hex> <SORTIE.hex>` | Applique le patch custom en local sur un fichier officiel `V01.19.02`. |
 | `update <ENTREE.hex> <SORTIE.hex>` | Met à jour en local un fichier officiel `V01.17.77` / `V01.18.10` vers `V01.19.02`. |
 
@@ -139,6 +140,9 @@ greenup-flash install-custom --port /dev/ttyUSB0
 
 # Restaurer l'une de vos propres sauvegardes
 greenup-flash flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
+
+# Récupération d'urgence d'une borne bloquée (couper/remettre le disjoncteur à l'invite)
+greenup-flash rescue ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
 
 # Opérations hors-ligne (aucune borne nécessaire)
 greenup-flash update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex

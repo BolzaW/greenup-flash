@@ -102,6 +102,7 @@ pub struct Messages {
     pub menu_info: String,
     pub menu_backup: String,
     pub menu_flash: String,
+    pub menu_rescue: String,
     pub menu_patch: String,
     pub menu_update: String,
     pub menu_language: String,
@@ -116,6 +117,7 @@ pub struct Messages {
     pub cancelled: String,
     pub install_custom_cancelled: String,
     pub flash_cancelled: String,
+    pub rescue_cancelled: String,
     pub selection_cancelled: String,
 
     pub backup_confirm: String,
@@ -255,6 +257,17 @@ pub struct Messages {
     pub flash_waiting_reboot: String,
     pub flash_done: String,
     pub flash_done_about: String,
+
+    // `rescue` command
+    pub rescue_summary_title: String,
+    pub rescue_summary_note: String,
+    pub rescue_confirm: String,
+    pub rescue_level2_ok: String,
+    pub rescue_instructions: String,
+    pub rescue_waiting_spinner: String,
+    pub rescue_caught: String,
+    pub rescue_timeout: String,
+    pub rescue_done: String,
 
     // Spinners, progress, common errors
     pub spinner_probe: String,
