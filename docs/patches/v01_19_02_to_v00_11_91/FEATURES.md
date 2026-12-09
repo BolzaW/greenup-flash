@@ -1,0 +1,156 @@
+# Custom Firmware Features (`V00.11.91`)
+
+This guide provides a high-level, user-friendly overview of the features and fixes introduced by the custom patch **`V01.19.02` → `V00.11.91`** (also available as a direct differential upgrade from **`V00.11.90` → `V00.11.91`**) for the **Legrand Green'up Premium** charging station.
+
+> **What's new in `V00.11.91`:** Hardware-level **SRAM heap isolation** — custom state variables are moved into a dedicated `104`-byte window (`0x1398`–`0x13FF`) right after stock `.bss`, and `avr-libc`'s `__malloc_heap_start` is shifted to `0x1400`, eliminating any possibility of heap/custom-state collision over long uptimes while giving the heap and stack a contiguous `3,584`-byte region.
+
+> For low-level memory maps, untouched electrical safety guarantees, C++ source code, and independent `avr-objdump` verification steps, see [`AUDIT.md`](./AUDIT.md).
+
+All commands listed below are exchanged over the station's local `Serial1` supervisor UART interface (`115200 8N1`), either via [`greenup-link`](https://github.com/BolzaW/greenup-link) or any serial terminal.
+
+---
+
+## 1. Firmware Identification (`About?`)
+
+### What it does
+Adds a simple identification query so users and external controllers (such as `greenup-link`, Home Assistant, or EVCC integrations) can immediately confirm that the station is running the custom firmware rather than stock Legrand firmware.
+
+### Usage
+```text
+> About?
+< About:Custom FW patch V00.11.91 (based on official V01.19.02) | Author: BolzaW | https://github.com/BolzaW/greenup-flash
+```
+
+*(Note: the standard `SoftwareVersion?` / `Ver?` query also reports `V00.11.91`.)*
+
+---
+
+## 2. Smart-Meter Linky TIC Telemetry (`TICInfo?`)
+
+### What it does
+If your station is wired to a French Enedis Linky smart meter's **TIC** terminals (`I1`/`I2`), the stock firmware only uses that signal internally for load shedding and off-peak gating—without exposing the underlying meter readings to the supervisor.
+
+`V00.11.91` exposes the full decoded smart-meter telemetry on demand over `Serial1`, effectively turning your charging station into a wired Linky energy meter for home automation and solar-surplus management without adding unsolicited serial traffic.
+
+### Usage
+- **On-demand query:** send `TICInfo?`
+
+### Response Formats
+Only fields actually received from the meter are included in the semicolon-separated key-value line:
+
+- **No TIC signal / TIC disabled (`TICMode:0`):**
+  ```text
+  > TICInfo?
+  < TICInfo:AUCUN
+  ```
+- **Enedis Standard Mode (`9600 bps`):**
+  ```text
+  > TICInfo?
+  < TICInfo:STANDARD;URMS1:234;IRMS1:12;PREF:9;SINSTS:2810;SINSTI:0;EAST:14582310;EAIT:421050;EASF01:9120400;EASF02:5461910;NTARF:2;STGE:003A4401;LTARF:HEURE CREUSE
+  ```
+  *Supported fields:* per-phase voltages (`URMS1..3`), per-phase RMS currents (`IRMS1..3`), subscribed power (`PREF`), instantaneous import apparent power (`SINSTS` in single-phase or `SINSTS1..3` in three-phase), instantaneous solar export power (`SINSTI`), total import/export energy indexes in Wh (`EAST`, `EAIT`, `EASF01`, `EASF02`), active tariff index (`NTARF`), status register (`STGE`), and tariff label (`LTARF`).
+
+- **Enedis Historic Mode (`1200 bps`):**
+  ```text
+  > TICInfo?
+  < TICInfo:HISTORIQUE;IINST:12;ISOUSC:45;PAPP:2760;HCHC:9120400;HCHP:5461910;PTEC:HC..
+  ```
+  *Supported fields:* per-phase currents (`IINST`, `IINST2`, `IINST3`), subscribed current (`ISOUSC`), apparent power (`PAPP`), energy indexes (`BASE`, `HCHC`, `HCHP`), overload warning (`ADPS`), Tempo next-day color (`DEMAIN`), and tariff period (`PTEC`).
+
+---
+
+## 3. Configurable TIC Operating Modes (`TICMode?` & `TICMode:X`)
+
+### What it does
+On stock firmware, enabling the Linky TIC input couples two behaviors together: **dynamic load shedding** (*délestage*) and **off-peak/peak tariff gating** (*Heures Creuses / Heures Pleines*). For example, you could not easily read Linky telemetry or keep overload protection active while charging from solar surplus during peak hours.
+
+`V00.11.90` introduces 5 selectable operating modes so you can choose exactly how the station reacts to the TIC signal:
+
+| Mode | Name | Dynamic Load Shedding | Off-Peak (`HC/HP`) Gating | `TICInfo?` Telemetry | Typical Use Case |
+| :---: | :--- | :---: | :---: | :---: | :--- |
+| **`0`** | **Disabled** | Off | Off | Off (`AUCUN`) | Completely ignore the wired TIC input. |
+| **`1`** | **Both** *(default)* | **On** | **On** | **On** | Stock-equivalent behavior with full telemetry added. |
+| **`2`** | **Load Shedding Only** | **On** | Off *(always allowed)* | **On** | Keep automatic breaker/house overload protection, while allowing charging anytime (e.g., daytime solar surplus). |
+| **`3`** | **HC/HP Only** | Off | **On** | **On** | Restrict charging to off-peak hours without dynamic current throttling. |
+| **`4`** | **Telemetry Only** | Off | Off | **On** | Pure Linky sensor mode: an external EMS (EVCC, Home Assistant, `greenup-link`) handles all charging decisions. |
+
+### Usage
+```text
+# Query current mode (defaults to 1 at boot)
+> TICMode?
+< TICMode:1
+
+# Switch to Telemetry-Only mode
+> TICMode:4
+< TICMode:4
+
+# Invalid argument
+> TICMode:9
+< TICMode:NOK
+```
+
+*(Note: `TICMode` is stored in upper SRAM and resets to the safe default `1` on power cycle, so a supervisor like `greenup-link` can apply your preferred mode at startup.)*
+
+---
+
+## 4. High-Resolution 0.1 A Current Setpoint & Lower `6.0 A` Minimum (`CC:xx.y` & `CC?`)
+
+### What it does
+The stock Legrand firmware only accepts integer-ampere setpoints (`8 A`, `9 A`, `10 A`, ...), which corresponds to coarse ~230 W steps in single-phase (or ~690 W steps in three-phase). Furthermore, it enforces a conservative minimum charging floor of **`7–8 A` in single-phase** and **`13 A` in three-phase** (~9 kW!).
+
+`V00.11.90` improves both granularity and minimum power:
+- **`0.1 A` resolution:** Upgrades the Control Pilot (`IEC 61851-1`) PWM generator (`Timer3` on `OC3A`) to **16-bit Fast PWM at an exact `1,000.0 Hz`**, enabling **`0.1 A` current-setpoint resolution** (~23 W steps in single-phase / ~69 W in three-phase) for much tighter solar-surplus tracking and dynamic load balancing.
+- **Lower `6.0 A` minimum floor (single- & three-phase):** Lowers the minimum charging current floor to the **IEC 61851-1 normative minimum of `6.0 A`** (`10.0%` duty cycle) in **both single-phase and three-phase** (down from `7–8 A` in single-phase and `13 A` in three-phase). This unlocks low-power charging down to ~1.38 kW in single-phase and ~4.1 kW in three-phase.
+
+### Usage
+- **Set current (`CC:`):** accepts both legacy integers and `0.1 A` decimals (`.` or `,` separator) from `0.0` to `63.0 A`:
+  ```text
+  > CC:14.5
+  < CC:14.5
+
+  > CC:08,2
+  < CC:08.2
+
+  > CC:16
+  < CC:16
+
+  > CC:99
+  < CC:NOK
+  ```
+  If a charging session is active (`State` in `C`, `D`, `E`, `I`), the Control Pilot PWM duty cycle updates immediately.
+- **Query current (`CC?`):** returns `CC:xx` for whole integers (100% backward-compatible with legacy parsers) or `CC:xx.y` when a fractional setpoint is active:
+  ```text
+  > CC?
+  < CC:14.5
+  ```
+
+### Built-in Safety Limits
+Fractional setpoints **never** bypass hardware or normative safety limits. The effective charging current is always computed as the minimum of:
+- Station hardware rating (`CCS`),
+- Attached charging cable ampacity (Proximity Pilot resistor),
+- Direct `16 A` cap if active,
+- Active Linky TIC load-shedding limit (when enabled),
+- DIP switch / Modbus / calendar / supervisor `CC:` limit,
+
+and the Control Pilot PWM output is strictly clamped to the **IEC 61851-1 normative minimum floor of `6.0 A` (`10.0%` duty cycle)** in both single-phase and three-phase.
+
+---
+
+## 5. Enedis Linky TIC Standard (`9600 bps`) Fix
+
+### What was improved
+On stock firmware, Enedis **Standard mode (`9600 bps`, 7E1)** reception from Linky meters was prone to dropped frames, parsing errors, and unreliable load-shedding behavior.
+
+`V00.11.90` replaces the stock TIC parser in place with a clean, bounded implementation:
+- **Reliable 9600 bps reception:** Uses a glitch-filtered `Timer0` 7E1 bit sampler (verifying the start-bit midpoint and even parity) while keeping hardware watchdog feeding active.
+- **Strict Enedis frame validation:** Properly handles both Standard (`\t`-delimited with optional intermediate timestamp fields) and Historic (` `-delimited) group formats and validates every Enedis checksum before accepting a measurement.
+- **Non-blocking execution:** Bounds parsing time (`<= 25 ms`, max 4 dataset groups per main-loop pass) so the main EVSE control loop is never starved.
+- **30-second overload debounce:** Requires a sustained `>= 125%` house-current overload for **30 continuous seconds** before asserting the overload load-shedding flag, preventing nuisance trips caused by short appliance startup spikes (e.g., heat pump, microwave, or induction hob).
+- **Single-phase & three-phase support:** Computes available current accurately across `PREF`/`PCOUP`, `URMS1..3`, `IRMS1..3`, and `SINSTS1..3`.
+
+---
+
+## Additional Maintenance Improvement
+
+- **Simplified Local `UpdateAuth:`:** On the local wired `Serial1` interface, `V00.11.90` accepts any 5-digit numeric code (`UpdateAuth:00000`–`UpdateAuth:99999`) to arm the bootloader for future updates or stock restoration via `greenup-flash` (while keeping the stock `State:A` idle safety check in `greenup-flash`).
+- **Native Rollback Safety:** Because the custom version string (`V00.11.90`) is lower than official Legrand releases (`V01.xx.xx`), you can always restore an official firmware either via `greenup-flash flash <your_backup.hex>` or via the official Legrand mobile app.

@@ -96,6 +96,7 @@
   "info_ping_ok": "OK (pong)",
   "info_ping_fail": "No response",
   "info_sw": "  Firmware (SW)      : {sw}",
+  "info_about": "  Credits (About)    : {about}",
   "info_hw": "  Hardware (HW)      : {hw}",
   "info_ref": "  Reference          : {ref}",
   "info_sn": "  Serial number      : {sn}",
@@ -143,6 +144,7 @@
   "ic_step6_wait": "[*] Step 6/6 — Waiting for patched firmware reboot...",
   "ic_done_title": "  CUSTOM INSTALLATION COMPLETED AND VERIFIED!",
   "ic_done_version": "  Active version : {ver}",
+  "ic_done_about": "  Credits        : {about}",
   "ic_done_state": "  Station state  : {state}",
   "ic_done_backup": "  Backup saved   : {path}",
 
@@ -161,6 +163,7 @@
   "flash_writing": "[*] Writing and verifying Flash via avrdude...",
   "flash_waiting_reboot": "[*] Waiting for station reboot...",
   "flash_done": "[+] Flash succeeded! Active version: {ver}",
+  "flash_done_about": "    Credits: {about}",
 
   "spinner_probe": "Reading station information...",
   "spinner_wait_probe": "Waiting for reboot and reading station information...",

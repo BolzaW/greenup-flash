@@ -322,6 +322,7 @@ mod tests {
             port: "/dev/ttyUSB0".to_string(),
             ping_ok: true,
             software_version: Some("01.18.10".to_string()),
+            about: None,
             hardware_version: Some("00.01".to_string()),
             serial_number: Some(sn.to_string()),
             reference: Some("049043".to_string()),

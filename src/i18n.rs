@@ -184,6 +184,7 @@ pub struct Messages {
     pub info_ping_ok: String,
     pub info_ping_fail: String,
     pub info_sw: String,
+    pub info_about: String,
     pub info_hw: String,
     pub info_ref: String,
     pub info_sn: String,
@@ -233,6 +234,7 @@ pub struct Messages {
     pub ic_step6_wait: String,
     pub ic_done_title: String,
     pub ic_done_version: String,
+    pub ic_done_about: String,
     pub ic_done_state: String,
     pub ic_done_backup: String,
 
@@ -252,6 +254,7 @@ pub struct Messages {
     pub flash_writing: String,
     pub flash_waiting_reboot: String,
     pub flash_done: String,
+    pub flash_done_about: String,
 
     // Spinners, progress, common errors
     pub spinner_probe: String,

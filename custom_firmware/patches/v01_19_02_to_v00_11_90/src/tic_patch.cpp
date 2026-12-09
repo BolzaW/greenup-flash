@@ -33,12 +33,12 @@
 #define G_TIC_LIMIT_CURRENT    (*(volatile uint8_t*)0x1234)
 
 extern "C" {
-    uint8_t sym_fn_1c1c4(uint16_t obj); // HardwareSerial::available() on Serial3
-    int16_t sym_fn_1c180(uint16_t obj); // HardwareSerial::read() on Serial3
-    int16_t sym_fn_1c47e(uint16_t obj); // SoftwareSerial::available() on pin D10 (PB4)
-    int16_t sym_fn_1c4aa(uint16_t obj); // SoftwareSerial::read() on pin D10 (PB4)
+    uint8_t sym_fn_1c1c4(uint16_t obj); // Serial3.available
+    int16_t sym_fn_1c180(uint16_t obj); // Serial3.read
+    int16_t sym_fn_1c47e(uint16_t obj); // SoftwareSerial.available (D10 / PB4)
+    int16_t sym_fn_1c4aa(uint16_t obj); // SoftwareSerial.read (D10 / PB4)
     uint32_t millis(void);
-    void sym_fn_09afc(void); // Stock dynamic TIC load-shedding handler @ 0x09AFC
+    void sym_fn_09afc(void); // gerer_delestage_dynamique_tic
     void tic_parse_hist_extra(const char* label, const char* val);
     void tic_parse_std_group(const char* label, const char* val, uint8_t tic_mode);
     void reset_tic_telemetry_data(void);
@@ -89,7 +89,7 @@ static int16_t sw_read_byte_9600(void) {
 
     uint8_t t0 = TCNT0;
 
-    // Verify Start bit at +52 us (13 Timer0 ticks) to reject line glitches
+    // Vérification du Start bit à +52 us (13 ticks) pour rejeter les glitches
     uint8_t t_mid_start = t0 + 13;
     while ((int8_t)(TCNT0 - t_mid_start) < 0) {}
     if (PINJ & 1) {
@@ -97,7 +97,7 @@ static int16_t sw_read_byte_9600(void) {
     }
 
     uint8_t b = 0;
-    uint8_t target = t0 + 48; // First data bit sample at 104.17 + 88 = 192 us (48 Timer0 ticks)
+    uint8_t target = t0 + 48; // 104.17 + 88 = 192 us = 48 ticks
     for (uint8_t i = 0; i < 8; i++) {
         while ((int8_t)(TCNT0 - target) < 0) {}
         b >>= 1;
@@ -203,7 +203,7 @@ void parse_tic(void) {
     uint8_t max_lines = 4;
 
     while (max_lines-- > 0 && (uint32_t)(millis() - t_entry) < 25) {
-        // Synchronize on group start LF (0x0A) or frame end ETX (0x03)
+        // Synchronisation début de ligne LF (0x0A) ou fin de trame ETX (0x03)
         int16_t b = -1;
         uint8_t sync_tries = 32;
         uint8_t bad_bytes = 0;
@@ -218,7 +218,7 @@ void parse_tic(void) {
         }
         if (b != 0x0A) break;
 
-        // Read complete TIC dataset group up to CR (0x0D)
+        // Lecture du groupe complet jusqu'à CR (0x0D)
         char line[48];
         uint8_t len = 0;
         uint8_t abort_frame = 0;
@@ -227,9 +227,9 @@ void parse_tic(void) {
             b = tic_read_byte(15);
             if (b == -1) { abort_frame = 1; break; }
             if (b == -2) { len = 0; break; }
-            if (b == 0x0D) break; // End of dataset group (CR)
-            if (b == 0x0A) { len = 0; continue; } // Stray LF: reset current line buffer
-            if (b == 0x03) { abort_frame = 1; break; } // End of TIC frame (ETX)
+            if (b == 0x0D) break; // Fin de groupe (CR)
+            if (b == 0x0A) { len = 0; continue; } // LF parasite, réinitialise
+            if (b == 0x03) { abort_frame = 1; break; } // Fin de trame ETX
             if (len < 47) {
                 line[len++] = (char)b;
             }
@@ -237,16 +237,16 @@ void parse_tic(void) {
         if (abort_frame) break;
         line[len] = '\0';
 
-        // Minimum valid group length: "X\tY\tZ" -> 5 bytes
+        // Longueur minimum pour un groupe valide : "X\tY\tZ" -> 5 octets
         if (len < 5) continue;
 
         char rx_chk = line[len - 1];
         char last_sep = line[len - 2];
         if (last_sep != sep) continue;
 
-        // Enedis TIC checksum calculation:
-        // - Standard (9600 bps): sum from line[0] through the trailing '\t' inclusive (len - 1 bytes)
-        // - Historic (1200 bps): sum from line[0] through the end of value, excluding the last ' ' (len - 2 bytes)
+        // Calcul checksum Enedis :
+        // - Standard (9600) : somme de line[0] jusqu'au dernier '\t' inclus (len - 1 octets)
+        // - Historique (1200) : somme de line[0] jusqu'à la fin de la valeur, SANS le dernier ' ' (len - 2 octets)
         uint8_t sum_len = (G_TIC_MODE_BAUD != 0) ? (len - 1) : (len - 2);
         uint16_t chk_sum = 0;
         for (uint8_t i = 0; i < sum_len; i++) {
@@ -255,10 +255,10 @@ void parse_tic(void) {
         uint8_t exp_chk = (uint8_t)((chk_sum & 0x3F) + 0x20);
         if (exp_chk != (uint8_t)rx_chk) continue;
 
-        // Mark certified TIC group reception
+        // Marque réception d'une trame TIC certifiée
         G_TIC_FRAME_SEEN = 1;
 
-        // Tokenize: clear trailing separator right before checksum byte
+        // Découpage : efface le dernier séparateur avant checksum
         line[len - 2] = '\0';
         char* label = line;
         char* p1 = 0;
@@ -272,7 +272,7 @@ void parse_tic(void) {
         }
         if (!p1) continue;
 
-        // In Standard mode only, check for a second '\t' (optional intermediate timestamp field)
+        // En mode Standard uniquement, vérifie si un second '\t' existe (champ horodate intermédiaire)
         char* val = p1;
         if (G_TIC_MODE_BAUD != 0) {
             for (char* p = p1; *p != '\0'; p++) {
@@ -285,7 +285,7 @@ void parse_tic(void) {
         }
 
         if (G_TIC_MODE_BAUD == 0) {
-            // === HISTORIC MODE (1200 bps) ===
+            // === MODE HISTORIQUE (1200 bauds) ===
             if (str_equals(label, "ISOUSC")) {
                 G_TIC_HIST_ISOUSC = parse_u16(val);
             } else if (str_equals(label, "IINST") || str_equals(label, "IINST1")) {
@@ -331,7 +331,7 @@ void parse_tic(void) {
                 }
             }
         } else {
-            // === STANDARD MODE (9600 bps): delegated to .custom_code ===
+            // === MODE STANDARD (9600 bauds) : deporte en .custom_code ===
             tic_parse_std_group(label, val, tic_mode);
         }
 

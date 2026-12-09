@@ -1,0 +1,191 @@
+{
+  "name": "v01_19_02_to_v00_11_91",
+  "description": "Custom FW V00.11.91 on stock V01.19.02 (SRAM heap isolation __malloc_heap_start=0x1400, Enedis Linky TIC 9600 bps fix, TICInfo?/TICMode:0..4/About?, 0.1 A CP PWM, local 5-digit UpdateAuth)",
+  "mcu": "atmega2560",
+  "f_cpu": 16000000,
+  "source": {
+    "version": "011902",
+    "default_ref_hex": "reference/original.hex",
+    "size": 147602,
+    "sha256": "830209a58f51c6e92db305cf4c8b3eb00d0e155b3d95c208623a29b8e62d65bd"
+  },
+  "target": {
+    "version": "001191",
+    "expected_sha256": "fd6437f8345b1d93c4ad018266a44d91210d92c77624409e5dfc016137652037",
+    "max_flash_end": "0x3C000"
+  },
+  "layout": {
+    "linker_script": "avr6_custom.xn",
+    "text_end": "0x236FC",
+    "data_start": "0x236FC",
+    "data_end": "0x24092",
+    "custom_text_start": "0x24092",
+    "bss_size": 2050,
+    "slots": [
+      {
+        "name": "patched_tic",
+        "section": ".patched_tic",
+        "start": "0x09E10",
+        "end": "0x0AD12"
+      }
+    ]
+  },
+  "sources": [
+    "src/custom_commands.cpp",
+    "src/tic_patch.cpp"
+  ],
+  "linker_undefined_symbols": [
+    "parse_tic",
+    "dispatch_custom_cmd",
+    "custom_refresh_10s",
+    "check_update_auth_5dig",
+    "custom_calc_setpoint_and_pwm"
+  ],
+  "stock_symbols": {
+    "sym_fn_09afc": "0x09AFC",
+    "sym_fn_1c180": "0x1C180",
+    "sym_fn_1c1c4": "0x1C1C4",
+    "sym_fn_1c47e": "0x1C47E",
+    "sym_fn_1c4aa": "0x1C4AA",
+    "sym_fn_1c716": "0x1C716",
+    "sym_fn_1c808": "0x1C808",
+    "sym_fn_1ca24": "0x1CA24",
+    "millis":       "0x1CC7C"
+  },
+  "hooks": [
+    {
+      "name": "Hook CC/PWM",
+      "address": "0x09944",
+      "length": 4,
+      "instructions": [
+        "jmp custom_calc_setpoint_and_pwm"
+      ],
+      "verify": {
+        "opcode": "jmp"
+      }
+    },
+    {
+      "name": "Hook 10s refresh",
+      "address": "0x09D04",
+      "length": 4,
+      "instructions": [
+        "call custom_refresh_10s"
+      ],
+      "verify": {
+        "opcode": "call"
+      }
+    },
+    {
+      "name": "Hook CC? query",
+      "address": "0x0B216",
+      "length": 8,
+      "instructions": [
+        "call custom_handle_cc_query",
+        "jmp 0x0b0aa"
+      ],
+      "verify": {
+        "opcode": "call",
+        "call_offset": 0,
+        "tail_hex": "0c945558"
+      }
+    },
+    {
+      "name": "Hook cmd custom (X?)",
+      "address": "0x0BEB8",
+      "length": 18,
+      "instructions": [
+        "movw r24, r28",
+        "adiw r24, 0x2f",
+        "call dispatch_custom_cmd",
+        "jmp 0x0b0aa",
+        "nop",
+        "nop",
+        "nop"
+      ],
+      "verify": {
+        "prefix_hex": "ce018f96",
+        "opcode": "call",
+        "call_offset": 4,
+        "tail_hex": "0c945558000000000000"
+      }
+    },
+    {
+      "name": "Hook CC: setter",
+      "address": "0x0C15A",
+      "length": 10,
+      "instructions": [
+        "movw r24, r14",
+        "call custom_handle_cc_set",
+        "jmp 0x0bf46"
+      ],
+      "verify": {
+        "prefix_hex": "c701",
+        "opcode": "call",
+        "call_offset": 2,
+        "tail_hex": "0c94a35f"
+      }
+    },
+    {
+      "name": "Hook UpdateAuth:",
+      "address": "0x0E15C",
+      "length": 10,
+      "instructions": [
+        "movw r24, r14",
+        "call check_update_auth_5dig",
+        "jmp 0x0bf46"
+      ],
+      "verify": {
+        "prefix_hex": "c701",
+        "opcode": "call",
+        "call_offset": 2,
+        "tail_hex": "0c94a35f"
+      }
+    },
+    {
+      "name": "Hook cmd setters (X:)",
+      "address": "0x0ED9E",
+      "length": 18,
+      "instructions": [
+        "movw r24, r14",
+        "call dispatch_custom_cmd",
+        "jmp 0x0bf46",
+        "nop",
+        "nop",
+        "nop",
+        "nop"
+      ],
+      "verify": {
+        "prefix_hex": "c701",
+        "opcode": "call",
+        "call_offset": 2,
+        "tail_hex": "0c94a35f0000000000000000"
+      }
+    },
+    {
+      "name": "Hook State:C CC",
+      "address": "0x1BCA8",
+      "length": 8,
+      "instructions": [
+        "call custom_print_final_cc",
+        "jmp 0x1bd1a"
+      ],
+      "verify": {
+        "opcode": "call",
+        "call_offset": 0,
+        "tail_hex": "0c948dde"
+      }
+    }
+  ],
+  "byte_patches": [
+    {
+      "name": "Version FW V00.11.91",
+      "address": "0x237DC",
+      "ascii": "001191"
+    },
+    {
+      "name": "Heap start (0x1400)",
+      "address": "0x23829",
+      "hex": "0014"
+    }
+  ]
+}

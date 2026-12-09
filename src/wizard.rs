@@ -327,7 +327,7 @@ fn wizard_patch(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messag
     let default_out = input_hex
         .file_stem()
         .map(|s| format!("{}_patched.hex", s.to_string_lossy()))
-        .unwrap_or_else(|| "patched_v00_11_90.hex".to_string());
+        .unwrap_or_else(|| "patched_v00_11_91.hex".to_string());
 
     let out_str: String = Input::with_theme(theme)
         .with_prompt(&msg.patch_output_prompt)

@@ -22,7 +22,7 @@
 
 **greenup-flash** a été développé en parallèle du projet [`greenup-link`](https://github.com/BolzaW/greenup-link) afin de permettre de **mettre à jour ou de rétrograder le logiciel de l'ATmega2560** de la carte de puissance des bornes de recharge Legrand Green'up Premium, en toute sécurité et depuis n'importe quel ordinateur.
 
-En plus de cela, il permet d'appliquer un **patch correctif sur le code original Legrand** (`V01.19.02` → `V00.11.90`), qui corrige et enrichit le firmware d'origine — voir la [présentation des fonctionnalités](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (en anglais) pour le détail.
+En plus de cela, il permet d'appliquer un **patch correctif sur le code original Legrand** (`V01.19.02` → `V00.11.91`, avec mise à jour directe depuis `V00.11.90`), qui corrige et enrichit le firmware d'origine — voir la [présentation des fonctionnalités](docs/patches/v01_19_02_to_v00_11_91/FEATURES.md) (en anglais) pour le détail.
 
 <p align="center">
   <img src="docs/images/screenshot_v1.0.0.webp" alt="Assistant interactif greenup-flash v1.0.0" width="700">
@@ -32,7 +32,7 @@ En plus de cela, il permet d'appliquer un **patch correctif sur le code original
 
 ## 🎯 Fonctionnalités clés
 
-- **Patch correctif du logiciel Legrand** : Corrige le décodage TIC Standard du Linky et ajoute de nouvelles fonctions (`About?`, `TICInfo?`, `TICMode`, consigne de courant au `0,1 A`). La liste complète des fonctions modifiées est détaillée dans la [**présentation des fonctionnalités**](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (en anglais).
+- **Patch correctif du logiciel Legrand** : Corrige le décodage TIC Standard du Linky et ajoute de nouvelles fonctions (`About?`, `TICInfo?`, `TICMode`, consigne de courant au `0,1 A`, isolation mémoire SRAM). La liste complète des fonctions modifiées est détaillée dans la [**présentation des fonctionnalités**](docs/patches/v01_19_02_to_v00_11_91/FEATURES.md) (en anglais).
 - **Zéro code propriétaire redistribué** : Les correctifs open-source sont embarqués sous forme de manifestes JSON différentiels, appliqués localement sur votre propre sauvegarde.
 - **Double verrou cryptographique SHA-256** : Vérification stricte du firmware source avant patch **et** du binaire reconstruit avant toute écriture en Flash.
 - **Uniquement des firmwares vérifiés** : Tout firmware écrit sur la borne est vérifié et contrôlé au préalable (versions officielles connues, vos propres sauvegardes authentifiées, contrôles de cohérence structurelle) afin d'éviter de flasher un logiciel potentiellement corrompu ou malveillant. Le bootloader n'est jamais modifié.
@@ -142,7 +142,7 @@ greenup-flash flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyU
 
 # Opérations hors-ligne (aucune borne nécessaire)
 greenup-flash update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex
-greenup-flash patch  FirmwareBoardA-V01_19_02.hex patched_v00_11_90.hex
+greenup-flash patch  FirmwareBoardA-V01_19_02.hex patched_v00_11_91.hex
 ```
 
 ---
@@ -153,7 +153,7 @@ L'installation du firmware custom n'est **jamais à sens unique**. Dans tous les
 
 - **Restaurer votre sauvegarde :** chaque `install-custom` (et chaque `backup`) enregistre d'abord le firmware d'origine de votre borne dans `./backups/`. Vous pouvez le re-flasher à tout moment avec l'assistant (*Flasher un firmware autorisé*) ou via `greenup-flash flash <votre_sauvegarde.hex>`.
 - **Rétrograder vers une version officielle :** `greenup-flash` peut flasher toute version officielle Legrand connue (à condition de disposer de son fichier `.hex`), ce qui permet de monter ou descendre librement entre les versions officielles.
-- **Les outils Legrand peuvent toujours flasher par-dessus :** le numéro de version custom (`V00.11.90`) a été **volontairement choisi inférieur à toutes les versions officielles**. Ainsi, les logiciels officiels Legrand — l'application Bluetooth **EV Charge** comme le logiciel **KitCom** — considèrent toujours une mise à jour officielle comme plus récente et restent capables de flasher par-dessus le firmware custom.
+- **Les outils Legrand peuvent toujours flasher par-dessus :** le numéro de version custom (`V00.11.91`) a été **volontairement choisi inférieur à toutes les versions officielles**. Ainsi, les logiciels officiels Legrand — l'application Bluetooth **EV Charge** comme le logiciel **KitCom** — considèrent toujours une mise à jour officielle comme plus récente et restent capables de flasher par-dessus le firmware custom.
 
 ---
 
@@ -165,7 +165,7 @@ Pour les contributeurs et toute personne souhaitant compiler depuis les sources.
 
 - **Rust** (édition 2024, `rustc >= 1.85`)
 - **`avrdude` >= 6.3** dans le `PATH` (ou fourni via `--avrdude-path`) pour dialoguer avec une vraie borne
-- Les crates protocolaires (`greenup-protocol`, `greenup-driver`) sont récupérées automatiquement par Cargo depuis [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.1.0`).
+- Les crates protocolaires (`greenup-protocol`, `greenup-driver`) sont récupérées automatiquement par Cargo depuis [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.2.0`).
 
 ### Compiler & exécuter
 
@@ -199,15 +199,16 @@ Les mêmes trois contrôles sont exécutés à chaque push et pull request via [
 
 ---
 
-## 🔍 Audit de sécurité & Transparence du patch (`V01.19.02` → `V00.11.90`)
+## 🔍 Audit de sécurité & Transparence du patch (`V01.19.02` → `V00.11.91`)
 
 Il est légitime de ne pas vouloir flasher des octets opaques sur une borne 230 V / 32 A. L'intégralité du patch custom est documentée et vérifiable indépendamment :
 
-- **97,43 % intact :** Sur les `147 602` octets du firmware officiel `V01.19.02`, **`143 815` octets restent 100 % identiques** — incluant toutes les protections électriques (machine d'état CP/PP IEC 61851-1, pilotage contacteur, détections surintensité/terre, sondes thermiques, watchdog et bootloader STK500v2 `>= 0x3E000`).
-- **Présentation des fonctionnalités (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/FEATURES.md`](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (guide fonctionnel : `About?`, `TICInfo?`, `TICMode:0..4`, consigne `0,1 A` et correctif TIC Standard).
-- **Fiche d'audit complète (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/AUDIT.md`](docs/patches/v01_19_02_to_v00_11_90/AUDIT.md) (empreintes SHA-256, zones intactes, flags `avr-gcc` et commandes `avr-objdump` pour vérifier soi-même).
-- **Cartographie des hooks (EN) :** [`docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md`](docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md) (les 97 segments du JSON expliqués un par un).
-- **Code source C++ exact :** [`tic_patch.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/tic_patch.cpp), [`custom_commands.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_commands.cpp), [`custom_state.h`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_state.h).
+- **97,43 % intact :** Sur les `147 602` octets du firmware officiel `V01.19.02`, **`143 814` octets restent 100 % identiques** — incluant toutes les protections électriques (machine d'état CP/PP IEC 61851-1, pilotage contacteur, détections surintensité/terre, sondes thermiques, watchdog et bootloader STK500v2 `>= 0x3E000`).
+- **Présentation des fonctionnalités (EN) :** [`docs/patches/v01_19_02_to_v00_11_91/FEATURES.md`](docs/patches/v01_19_02_to_v00_11_91/FEATURES.md) (guide fonctionnel : `About?`, `TICInfo?`, `TICMode:0..4`, consigne `0,1 A`, isolation SRAM et correctif TIC Standard).
+- **Fiche d'audit complète (EN) :** [`docs/patches/v01_19_02_to_v00_11_91/AUDIT.md`](docs/patches/v01_19_02_to_v00_11_91/AUDIT.md) (empreintes SHA-256, zones intactes, flags `avr-gcc` et commandes `avr-objdump` pour vérifier soi-même).
+- **Cartographie des hooks (EN) :** [`docs/patches/v01_19_02_to_v00_11_91/snippets/hooks_map.md`](docs/patches/v01_19_02_to_v00_11_91/snippets/hooks_map.md) (les 99 segments du JSON expliqués un par un).
+- **Code source C++ exact :** [`tic_patch.cpp`](custom_firmware/patches/v01_19_02_to_v00_11_91/src/tic_patch.cpp), [`custom_commands.cpp`](custom_firmware/patches/v01_19_02_to_v00_11_91/src/custom_commands.cpp), [`custom_state.h`](custom_firmware/patches/v01_19_02_to_v00_11_91/src/custom_state.h).
+- **Pipeline de build de firmware custom (Avancé / Développeurs, EN) :** [`custom_firmware/`](custom_firmware/README.md) contient l'ensemble de la chaîne Python + `avr-gcc` permettant de recompiler et d'auditer localement le firmware custom à partir de votre propre `.hex` officiel (ou de créer votre propre variante).
 
 ---
 

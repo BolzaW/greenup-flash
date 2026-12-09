@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use greenup_driver::ATMEGA_BAUD_RATE;
+use greenup_protocol::custom::{CustomCommand, CustomEvent};
 use greenup_protocol::{Command, FRAME_TERMINATOR, ProtocolEvent, parse_line};
 use serialport::{DataBits, FlowControl, Parity, SerialPort, SerialPortType, StopBits};
 
@@ -21,6 +22,7 @@ pub struct BoardInfo {
     pub port: String,
     pub ping_ok: bool,
     pub software_version: Option<String>,
+    pub about: Option<String>,
     pub hardware_version: Option<String>,
     pub serial_number: Option<String>,
     pub reference: Option<String>,
@@ -238,6 +240,20 @@ impl SerialSession {
                 }
             })?;
 
+        let about = self
+            .query_until(
+                &Command::Custom(CustomCommand::GetAbout),
+                Duration::from_millis(400),
+                |_, ev| match ev {
+                    ProtocolEvent::Custom(CustomEvent::About(info)) => Some(Some(info.clone())),
+                    ProtocolEvent::CommandNotUnderstood(_) => Some(None),
+                    _ => None,
+                },
+            )
+            .ok()
+            .flatten()
+            .flatten();
+
         let hardware_version =
             self.query_until(&Command::GetHardwareVersion, timeout, |_, ev| {
                 if let ProtocolEvent::HardwareVersion(v) = ev {
@@ -292,6 +308,7 @@ impl SerialSession {
             port: self.port_name.clone(),
             ping_ok,
             software_version,
+            about,
             hardware_version,
             serial_number,
             reference,

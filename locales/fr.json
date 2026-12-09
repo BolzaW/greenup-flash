@@ -96,6 +96,7 @@
   "info_ping_ok": "OK (pong)",
   "info_ping_fail": "Pas de réponse",
   "info_sw": "  Firmware (SW)      : {sw}",
+  "info_about": "  Crédits (About)    : {about}",
   "info_hw": "  Matériel (HW)      : {hw}",
   "info_ref": "  Référence          : {ref}",
   "info_sn": "  Numéro de série    : {sn}",
@@ -143,6 +144,7 @@
   "ic_step6_wait": "[*] Étape 6/6 — Attente du redémarrage du firmware patché...",
   "ic_done_title": "  INSTALLATION CUSTOM TERMINÉE ET VÉRIFIÉE !",
   "ic_done_version": "  Version active : {ver}",
+  "ic_done_about": "  Crédits        : {about}",
   "ic_done_state": "  État borne     : {state}",
   "ic_done_backup": "  Backup conservé: {path}",
 
@@ -161,6 +163,7 @@
   "flash_writing": "[*] Écriture et vérification Flash via avrdude...",
   "flash_waiting_reboot": "[*] Attente du redémarrage de la borne...",
   "flash_done": "[+] Flash réussi ! Version active : {ver}",
+  "flash_done_about": "    Crédits : {about}",
 
   "spinner_probe": "Lecture des informations de la borne...",
   "spinner_wait_probe": "Attente du redémarrage et lecture des informations...",

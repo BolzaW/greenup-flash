@@ -68,9 +68,9 @@ All **97 segments** in `patches/patch_v01_19_02_to_v00_11_90.json` map into **11
 
 * **User-Friendly Feature Guide:** [`FEATURES.md`](./FEATURES.md)
 * **Detailed Hook & Segment Map:** [`snippets/hooks_map.md`](./snippets/hooks_map.md)
-* **Upper-SRAM State Layout:** [`snippets/custom_state.h`](./snippets/custom_state.h)
-* **In-Place Linky TIC Parser (`.patched_tic`):** [`snippets/tic_patch.cpp`](./snippets/tic_patch.cpp)
-* **Appended Handlers, 0.1 A PWM & Telemetry (`.custom_text`):** [`snippets/custom_commands.cpp`](./snippets/custom_commands.cpp)
+* **Upper-SRAM State Layout:** [`custom_state.h`](../../../custom_firmware/patches/v01_19_02_to_v00_11_90/src/custom_state.h)
+* **In-Place Linky TIC Parser (`.patched_tic`):** [`tic_patch.cpp`](../../../custom_firmware/patches/v01_19_02_to_v00_11_90/src/tic_patch.cpp)
+* **Appended Handlers, 0.1 A PWM & Telemetry (`.custom_text`):** [`custom_commands.cpp`](../../../custom_firmware/patches/v01_19_02_to_v00_11_90/src/custom_commands.cpp)
 
 ---
 

@@ -45,7 +45,7 @@
 #define G_SUPERVISOR_CC_1238   (*(volatile uint8_t*)0x1238)
 #define G_FINAL_SETPOINT_1239  (*(volatile uint8_t*)0x1239)
 
-// Exact memory layout of Arduino String (avr-gcc, WString.h)
+// Layout memoire exact d'Arduino String (avr-gcc, WString.h)
 struct ArduinoString {
     char* buffer;
     uint16_t capacity;
@@ -54,7 +54,7 @@ struct ArduinoString {
 
 extern "C" {
     uint32_t millis(void);
-    void sym_fn_1c716(uint16_t obj, uint8_t c);          // HardwareSerial::write(c) on Serial1 (0x10DC)
+    void sym_fn_1c716(uint16_t obj, uint8_t c);          // HardwareSerial::write(c) sur Serial1
     void sym_fn_1c808(const ArduinoString* str);         // Serial1.println(const String&)
     void sym_fn_1ca24(uint8_t pin, int16_t value);       // analogWrite(pin, value)
 }
@@ -263,7 +263,7 @@ void reset_tic_telemetry_data(void) {
     init_tic_domo_if_needed();
 }
 
-// Far-PROGMEM string literals (.progmem.custom, > 64 KB Flash)
+// Chaines PROGMEM haute (.progmem.custom)
 CUSTOM_STR(S_TICINF_PFX, "TICInfo:");
 CUSTOM_STR(S_AUCUN,      "AUCUN");
 CUSTOM_STR(S_STD,        "STANDARD");
@@ -300,7 +300,7 @@ CUSTOM_STR(S_DEMAIN,     ";DEMAIN:");
 CUSTOM_STR(S_PTEC,       ";PTEC:");
 CUSTOM_STR(S_CRLF,       "\r\n");
 
-CUSTOM_STR(S_ABOUT_RESP, "About:Custom FW patch V00.11.90 (based on official V01.19.02) | Author: BolzaW | https://github.com/BolzaW/greenup-flash\r\n");
+CUSTOM_STR(S_ABOUT_RESP, "About:Custom FW patch V00.11.91 (based on official V01.19.02) | Author: BolzaW | https://github.com/BolzaW/greenup-flash\r\n");
 CUSTOM_STR(S_DEFAULT,    "Default:");
 
 CUSTOM_STR(CMD_TICINF,   "TICInfo?");
@@ -314,7 +314,7 @@ CUSTOM_STR(S_UPDATE_NOK, "UpdateCodeNOK\r\n");
 CUSTOM_STR(S_CC_PFX,     "CC:");
 CUSTOM_STR(S_CC_NOK,     "CC:NOK\r\n");
 
-// Enedis TIC dataset labels stored in far PROGMEM
+// Labels TIC pour comparaison rapide
 CUSTOM_STR(L_PREF,   "PREF");
 CUSTOM_STR(L_PCOUP,  "PCOUP");
 CUSTOM_STR(L_URMS1,  "URMS1");
@@ -668,7 +668,7 @@ void custom_handle_cc_query(void) {
     PRINT_FAR(S_CRLF);
 }
 
-// Flexible parser accepting integer and 0.1 A decimal formats ("6", "06", "6.0", "06,5", etc.)
+// Parse souple : "6", "06", "6.0", "06.0", "6,0", "06,5", etc.
 CUSTOM_CODE
 static bool parse_tenths_flexible(const char* buf, uint16_t start, uint16_t len, uint16_t* out_tenths) {
     if (!buf) return false;
@@ -743,12 +743,12 @@ uint16_t custom_calc_setpoint_and_pwm(void) {
     G_FINAL_SETPOINT_CA = current_t * 10U;
     G_FLAG_02F7 = 0;
 
-    // Publish CC:xx (2-digit minimum integer) or CC:xx.y (when fractional tenths != 0)
+    // Publication CC:xx (entier 2 chiffres min) ou CC:xx.y (si decimale non nulle)
     PRINT_FAR(S_CC_PFX);
     print_cc_tenths(current_t);
     PRINT_FAR(S_CRLF);
 
-    // Configure Timer3 in 16-bit Fast PWM (TOP = ICR3 = 1999, prescaler /8 -> exact 1000.0 Hz)
+    // Timer3 en Fast PWM 16-bit (TOP = ICR3 = 1999, prescaler 8 -> 1000 Hz exact)
     if (ICR3 != 1999) {
         TCCR3B &= (uint8_t)~0x07;
         TCCR3A = 0xB2;
@@ -757,11 +757,11 @@ uint16_t custom_calc_setpoint_and_pwm(void) {
         TCCR3B = 0x1A;
     }
 
-    // IEC 61851-1 normative minimum floor: 6.0 A (10.0% duty = 200 / 2000) in single- and three-phase
+    // Plancher normatif IEC 61851-1 : 6.0 A (10% = 200/2000) en mono et triphase
     uint32_t ocr = ((uint32_t)current_t * 2000UL + 300UL) / 600UL;
     if (ocr < 200UL) ocr = 200UL;
     if (ocr > 1999UL) ocr = 1999UL;
-    if (ocr == 255UL) ocr = 256UL; // Avoid Arduino analogWrite(5, 255) special-case digitalWrite(HIGH) branch
+    if (ocr == 255UL) ocr = 256UL; // Evite le cas special HIGH de analogWrite(5, 255)
     return (uint16_t)ocr;
 }
 
@@ -822,7 +822,7 @@ void dispatch_custom_cmd(const ArduinoString* line) {
         return;
     }
 
-    // Stock supervisor fallback: "Default:" + line
+    // Fallback d'origine : "Default:" + line
     PRINT_FAR(S_DEFAULT);
     if (line) {
         sym_fn_1c808(line);

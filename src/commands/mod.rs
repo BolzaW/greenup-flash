@@ -526,6 +526,9 @@ pub fn run_install_custom(
     println!("{}", m.ic_done_title);
     println!("====================================================");
     println!("{}", m.ic_done_version.replace("{ver}", &active_ver));
+    if let Some(about) = post_info.about.as_deref().filter(|s| !s.is_empty()) {
+        println!("{}", m.ic_done_about.replace("{about}", about));
+    }
     println!("{}", m.ic_done_state.replace("{state}", state_str));
     println!(
         "{}",
@@ -631,6 +634,9 @@ pub fn run_flash(
         .map(normalize_version)
         .unwrap_or_else(|| m.not_received.clone());
     println!("{}", m.flash_done.replace("{ver}", &active_ver));
+    if let Some(about) = post_info.about.as_deref().filter(|s| !s.is_empty()) {
+        println!("{}", m.flash_done_about.replace("{about}", about));
+    }
 
     Ok(())
 }
@@ -824,6 +830,9 @@ fn print_board_info(info: &BoardInfo, manifests: &[PatchManifest]) {
         )
     );
     println!("{}", m.info_sw.replace("{sw}", &sw_display));
+    if let Some(about) = info.about.as_deref().filter(|s| !s.is_empty()) {
+        println!("{}", m.info_about.replace("{about}", about));
+    }
     println!("{}", m.info_hw.replace("{hw}", &hw_display));
     println!(
         "{}",

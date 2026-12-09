@@ -2,7 +2,8 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-const PATCH_011902_TO_001190: &str = include_str!("../patches/patch_v01_19_02_to_v00_11_90.json");
+const PATCH_011902_TO_001191: &str = include_str!("../patches/patch_v01_19_02_to_v00_11_91.json");
+const PATCH_001190_TO_001191: &str = include_str!("../patches/patch_v00_11_90_to_v00_11_91.json");
 
 #[derive(Debug, Error)]
 pub enum PatchError {
@@ -59,7 +60,7 @@ pub struct PatchManifest {
 impl PatchManifest {
     /// Charge tous les manifestes de patch embarqués dans le binaire.
     pub fn embedded_all() -> Result<Vec<Self>, PatchError> {
-        let raw_manifests = [PATCH_011902_TO_001190];
+        let raw_manifests = [PATCH_011902_TO_001191, PATCH_001190_TO_001191];
         raw_manifests
             .into_iter()
             .map(|raw| Ok(serde_json::from_str(raw)?))
@@ -164,11 +165,12 @@ mod tests {
     #[test]
     fn embedded_manifests_are_valid() {
         let manifests = PatchManifest::embedded_all().expect("embedded JSON manifests must parse");
-        assert!(!manifests.is_empty());
+        assert_eq!(manifests.len(), 2);
 
         for manifest in &manifests {
             assert_eq!(manifest.format_version, 1);
             assert_eq!(manifest.mcu, "atmega2560");
+            assert_eq!(manifest.target_version, "001191");
             assert_eq!(manifest.segment_count, manifest.segments.len());
             manifest
                 .validate_structure()

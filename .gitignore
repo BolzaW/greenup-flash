@@ -14,6 +14,12 @@ backups/
 *.bin
 *.elf
 
+# Custom firmware builder ephemeral outputs (never commit generated .S or objects!)
+custom_firmware/build/
+*.s
+*.S
+*.o
+
 # Release / packaging artifacts
 dist/
 pkg_*/

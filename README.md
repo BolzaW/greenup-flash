@@ -22,7 +22,7 @@
 
 **greenup-flash** was developed alongside the [`greenup-link`](https://github.com/BolzaW/greenup-link) project to let you **upgrade or downgrade the software of the ATmega2560** power board of Legrand Green'up Premium EV charging stations, safely and from any computer.
 
-On top of that, it can apply a **corrective patch on top of the original Legrand code** (`V01.19.02` → `V00.11.90`), fixing and extending the stock firmware — see the [feature overview](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) for details.
+On top of that, it can apply a **corrective patch on top of the original Legrand code** (`V01.19.02` → `V00.11.91`, with direct upgrade from `V00.11.90`), fixing and extending the stock firmware — see the [feature overview](docs/patches/v01_19_02_to_v00_11_91/FEATURES.md) for details.
 
 <p align="center">
   <img src="docs/images/screenshot_v1.0.0.webp" alt="greenup-flash v1.0.0 interactive wizard" width="700">
@@ -32,7 +32,7 @@ On top of that, it can apply a **corrective patch on top of the original Legrand
 
 ## 🎯 Key Features
 
-- **Corrective patch of the Legrand firmware**: Fixes the Linky TIC Standard decoding and adds new functions (`About?`, `TICInfo?`, `TICMode`, `0.1 A` current setpoints). The full list of modified functions is explained in the [**feature overview**](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md).
+- **Corrective patch of the Legrand firmware**: Fixes the Linky TIC Standard decoding and adds new functions (`About?`, `TICInfo?`, `TICMode`, `0.1 A` current setpoints, SRAM heap isolation). The full list of modified functions is explained in the [**feature overview**](docs/patches/v01_19_02_to_v00_11_91/FEATURES.md).
 - **Zero proprietary code redistributed**: Open-source patches are embedded as differential JSON manifests and applied locally onto your own station dump.
 - **Double SHA-256 cryptographic lock**: Strict verification of the source firmware before patching **and** of the reconstructed binary before writing to Flash.
 - **Verified firmware only**: Every firmware written to the station is checked and controlled beforehand (known official versions, your own authenticated backups, structural sanity checks) to prevent flashing any potentially corrupted or malicious software. The bootloader is never touched.
@@ -142,7 +142,7 @@ greenup-flash flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyU
 
 # Offline operations (no station needed)
 greenup-flash update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex
-greenup-flash patch  FirmwareBoardA-V01_19_02.hex patched_v00_11_90.hex
+greenup-flash patch  FirmwareBoardA-V01_19_02.hex patched_v00_11_91.hex
 ```
 
 ---
@@ -153,7 +153,7 @@ Installing the custom firmware is **never a one-way trip**. In every case, `gree
 
 - **Restore your backup:** every `install-custom` (and every `backup`) first saves your station's original firmware in `./backups/`. You can flash it back at any time with the wizard (*Flash an authorized firmware*) or `greenup-flash flash <your_backup.hex>`.
 - **Downgrade to an official version:** `greenup-flash` can flash any known official Legrand version (provided you have its `.hex` file), so you can freely upgrade or downgrade between official releases.
-- **Legrand tools can always flash over it:** the custom version number (`V00.11.90`) was **deliberately chosen lower than every official version**. Thanks to this, the official Legrand software — the **EV Charge** Bluetooth app as well as the **KitCom** software — always considers an official update newer and remains able to flash over the custom firmware.
+- **Legrand tools can always flash over it:** the custom version number (`V00.11.91`) was **deliberately chosen lower than every official version**. Thanks to this, the official Legrand software — the **EV Charge** Bluetooth app as well as the **KitCom** software — always considers an official update newer and remains able to flash over the custom firmware.
 
 ---
 
@@ -165,7 +165,7 @@ For contributors and anyone who wants to build from source.
 
 - **Rust** (2024 edition, `rustc >= 1.85`)
 - **`avrdude` >= 6.3** in `PATH` (or passed via `--avrdude-path`) to talk to a real station
-- The core protocol & driver crates (`greenup-protocol`, `greenup-driver`) are fetched automatically by Cargo from [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.1.0`).
+- The core protocol & driver crates (`greenup-protocol`, `greenup-driver`) are fetched automatically by Cargo from [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.2.0`).
 
 ### Build & run
 
@@ -199,15 +199,16 @@ The same three checks run on every push and pull request through [`ci.yml`](.git
 
 ---
 
-## 🔍 Patch Security Audit & Transparency (`V01.19.02` → `V00.11.90`)
+## 🔍 Patch Security Audit & Transparency (`V01.19.02` → `V00.11.91`)
 
 Never flash opaque bytes onto a 230 V / 32 A EVSE without knowing what they do. The custom patch is fully documented and independently auditable:
 
-- **97.43% untouched:** Out of `147,602` bytes in stock `V01.19.02`, **`143,815` bytes remain 100% identical** — including all electrical protection routines (IEC 61851-1 CP/PP state machine, contactor & shunt-trip interlocks, overcurrent/RCD/earth checks, thermal monitoring, watchdog, and the STK500v2 bootloader at `>= 0x3E000`).
-- **Feature Overview:** [`docs/patches/v01_19_02_to_v00_11_90/FEATURES.md`](docs/patches/v01_19_02_to_v00_11_90/FEATURES.md) (high-level guide to `About?`, `TICInfo?`, `TICMode:0..4`, `0.1 A` `CC:` setpoints, and Linky TIC Standard fix).
-- **Full Audit Report:** [`docs/patches/v01_19_02_to_v00_11_90/AUDIT.md`](docs/patches/v01_19_02_to_v00_11_90/AUDIT.md) (cryptographic hashes, untouched subsystem guarantees, compiler flags, and `avr-objdump` verification commands).
-- **Hook & Segment Map:** [`docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md`](docs/patches/v01_19_02_to_v00_11_90/snippets/hooks_map.md) (every single one of the 97 JSON segments accounted for).
-- **Exact C++ Source Code:** [`tic_patch.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/tic_patch.cpp), [`custom_commands.cpp`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_commands.cpp), [`custom_state.h`](docs/patches/v01_19_02_to_v00_11_90/snippets/custom_state.h).
+- **97.43% untouched:** Out of `147,602` bytes in stock `V01.19.02`, **`143,814` bytes remain 100% identical** — including all electrical protection routines (IEC 61851-1 CP/PP state machine, contactor & shunt-trip interlocks, overcurrent/RCD/earth checks, thermal monitoring, watchdog, and the STK500v2 bootloader at `>= 0x3E000`).
+- **Feature Overview:** [`docs/patches/v01_19_02_to_v00_11_91/FEATURES.md`](docs/patches/v01_19_02_to_v00_11_91/FEATURES.md) (high-level guide to `About?`, `TICInfo?`, `TICMode:0..4`, `0.1 A` `CC:` setpoints, SRAM heap isolation, and Linky TIC Standard fix).
+- **Full Audit Report:** [`docs/patches/v01_19_02_to_v00_11_91/AUDIT.md`](docs/patches/v01_19_02_to_v00_11_91/AUDIT.md) (cryptographic hashes, untouched subsystem guarantees, compiler flags, and `avr-objdump` verification commands).
+- **Hook & Segment Map:** [`docs/patches/v01_19_02_to_v00_11_91/snippets/hooks_map.md`](docs/patches/v01_19_02_to_v00_11_91/snippets/hooks_map.md) (every single one of the 99 JSON segments accounted for).
+- **Exact C++ Source Code:** [`tic_patch.cpp`](custom_firmware/patches/v01_19_02_to_v00_11_91/src/tic_patch.cpp), [`custom_commands.cpp`](custom_firmware/patches/v01_19_02_to_v00_11_91/src/custom_commands.cpp), [`custom_state.h`](custom_firmware/patches/v01_19_02_to_v00_11_91/src/custom_state.h).
+- **Reproducible Custom Firmware Pipeline (Advanced / Developers):** [`custom_firmware/`](custom_firmware/README.md) contains the full Python + `avr-gcc` build and surgical audit pipeline to recompile the custom firmware locally from your own official `.hex` dump (or build your own custom variant).
 
 ---
 

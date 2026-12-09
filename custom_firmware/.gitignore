@@ -1,0 +1,9 @@
+# Ephemeral build outputs (generated .S, objects, ELF, HEX)
+build/
+__pycache__/
+*.pyc
+*.s
+*.S
+*.o
+*.elf
+*.hex
