@@ -26,6 +26,49 @@ use crate::wizard;
 
 pub const DEFAULT_BACKUPS_DIR: &str = "backups";
 
+/// Temporisations du cycle d'armement bootloader et de reconnexion post-flash.
+///
+/// Les valeurs par défaut correspondent au matériel ATmega2560 réel (watchdog 8 s + marge 5 V).
+#[derive(Debug, Clone, Copy)]
+pub struct TimingConfig {
+    pub bootloader_boot_wait: Duration,
+    pub wake_settle: Duration,
+    pub post_flash_initial_wait: Duration,
+    pub post_flash_probe_timeout: Duration,
+    pub handshake_settle: Duration,
+    pub poll_retry_delay: Duration,
+    pub interactive_confirm: bool,
+}
+
+impl Default for TimingConfig {
+    fn default() -> Self {
+        Self {
+            bootloader_boot_wait: Duration::from_secs(10),
+            wake_settle: Duration::from_millis(50),
+            post_flash_initial_wait: Duration::from_secs(3),
+            post_flash_probe_timeout: Duration::from_secs(12),
+            handshake_settle: Duration::from_millis(200),
+            poll_retry_delay: Duration::from_millis(400),
+            interactive_confirm: true,
+        }
+    }
+}
+
+impl TimingConfig {
+    /// Profil accéléré déterministe pour les suites de tests automatisés.
+    pub fn fast_for_tests() -> Self {
+        Self {
+            bootloader_boot_wait: Duration::from_millis(120),
+            wake_settle: Duration::from_millis(20),
+            post_flash_initial_wait: Duration::from_millis(40),
+            post_flash_probe_timeout: Duration::from_secs(4),
+            handshake_settle: Duration::from_millis(25),
+            poll_retry_delay: Duration::from_millis(40),
+            interactive_confirm: false,
+        }
+    }
+}
+
 pub async fn run(cli: Cli) -> Result<()> {
     let manifests = PatchManifest::embedded_all()?;
     let lang = cli.lang.unwrap_or_else(Lang::detect_system);
@@ -257,12 +300,26 @@ pub fn run_backup(
     explicit_out: Option<&Path>,
     avrdude_path: Option<&Path>,
 ) -> Result<PathBuf> {
+    run_backup_with_timing(
+        requested_port,
+        explicit_out,
+        avrdude_path,
+        TimingConfig::default(),
+    )
+}
+
+pub fn run_backup_with_timing(
+    requested_port: Option<&str>,
+    explicit_out: Option<&Path>,
+    avrdude_path: Option<&Path>,
+    timing: TimingConfig,
+) -> Result<PathBuf> {
     let m = i18n::msg();
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
     let target_port = resolve_target_port(requested_port)?;
 
     println!("{}", m.cmd_backup_prechecks.replace("{port}", &target_port));
-    let info = probe_and_arm_bootloader(&target_port)?;
+    let info = probe_and_arm_bootloader(&target_port, timing)?;
 
     let version_tag = info
         .software_version
@@ -330,6 +387,40 @@ pub fn run_install_custom(
     manifests: &[PatchManifest],
     lang: Lang,
 ) -> Result<()> {
+    run_install_custom_with_timing(
+        requested_port,
+        avrdude_path,
+        manifests,
+        lang,
+        TimingConfig::default(),
+    )
+}
+
+pub fn run_install_custom_with_timing(
+    requested_port: Option<&str>,
+    avrdude_path: Option<&Path>,
+    manifests: &[PatchManifest],
+    lang: Lang,
+    timing: TimingConfig,
+) -> Result<()> {
+    run_install_custom_with_config(
+        requested_port,
+        avrdude_path,
+        manifests,
+        lang,
+        Path::new(DEFAULT_BACKUPS_DIR),
+        timing,
+    )
+}
+
+pub fn run_install_custom_with_config(
+    requested_port: Option<&str>,
+    avrdude_path: Option<&Path>,
+    manifests: &[PatchManifest],
+    lang: Lang,
+    backup_dir: &Path,
+    timing: TimingConfig,
+) -> Result<()> {
     i18n::set_lang(lang);
     let m = i18n::msg();
 
@@ -376,7 +467,7 @@ pub fn run_install_custom(
             .map(normalize_version)
             .unwrap_or_else(|| m.unknown_value.clone());
         println!("{}", m.ic_unsupported_warn.replace("{sw}", &sw_display));
-        if std::io::stdin().is_terminal() {
+        if timing.interactive_confirm && std::io::stdin().is_terminal() {
             println!(
                 "\n{}",
                 dialoguer::console::style(&m.ic_unsupported_dump_prompt).bold()
@@ -400,13 +491,16 @@ pub fn run_install_custom(
 
     // Étape 2/6 — Bootloader & lecture Flash (sauvegarde + reçu .meta.json)
     println!("{}", m.ic_step2_arm);
-    arm_and_prepare_bootloader(session, &auth_code)?;
+    arm_and_prepare_bootloader(session, &auth_code, timing)?;
 
-    let backup_path = build_timestamped_backup_path(if current_ver_compact.is_empty() {
-        "unknown"
-    } else {
-        &current_ver_compact
-    });
+    let backup_path = build_timestamped_backup_path_in(
+        backup_dir,
+        if current_ver_compact.is_empty() {
+            "unknown"
+        } else {
+            &current_ver_compact
+        },
+    );
     println!(
         "{}",
         m.ic_step2_read
@@ -468,9 +562,14 @@ pub fn run_install_custom(
     );
 
     let temp_hex_path = std::env::temp_dir().join(format!(
-        "greenup_flash_patched_{}_{}.hex",
+        "greenup_flash_patched_{}_{}_{}_{}.hex",
         manifest.target_version,
-        Local::now().format("%Y%m%d_%H%M%S")
+        Local::now().format("%Y%m%d_%H%M%S"),
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0)
     ));
     let ihex_content = encode_intel_hex(&patched_bytes)?;
     std::fs::write(&temp_hex_path, ihex_content).with_context(|| {
@@ -479,7 +578,7 @@ pub fn run_install_custom(
     })?;
 
     // Confirmation ultime juste avant la phase d'écriture Flash (les étapes 1 à 4 sont 100 % en lecture/mémoire)
-    if std::io::stdin().is_terminal() {
+    if timing.interactive_confirm && std::io::stdin().is_terminal() {
         let msg = Messages::load(lang);
         println!();
         println!(
@@ -507,11 +606,10 @@ pub fn run_install_custom(
     // Étape 5/6 — Info post-reboot, armement bootloader & écriture Flash via avrdude
     let write_result = (|| -> Result<()> {
         println!("{}", m.ic_step5_wait);
-        let (session, pre_write_info) =
-            wait_and_probe_with_spinner(&target_port, Duration::from_secs(12))?;
+        let (session, pre_write_info) = wait_and_probe_with_spinner(&target_port, timing)?;
         ensure_idle_state_a(&pre_write_info)?;
         let write_auth = compute_update_auth(&pre_write_info.to_auth_identity()?)?;
-        arm_and_prepare_bootloader(session, &write_auth)?;
+        arm_and_prepare_bootloader(session, &write_auth, timing)?;
 
         println!("{}", m.ic_writing_flash);
         avrdude.write_flash(&target_port, &temp_hex_path)?;
@@ -523,8 +621,7 @@ pub fn run_install_custom(
 
     // Étape 6/6 — Validation post-flash
     println!("{}", m.ic_step6_wait);
-    let (post_session, post_info) =
-        wait_and_probe_with_spinner(&target_port, Duration::from_secs(12))?;
+    let (post_session, post_info) = wait_and_probe_with_spinner(&target_port, timing)?;
     drop(post_session);
 
     let active_ver = post_info
@@ -558,6 +655,22 @@ pub fn run_flash(
     requested_port: Option<&str>,
     avrdude_path: Option<&Path>,
     allow_unverified: bool,
+) -> Result<()> {
+    run_flash_with_timing(
+        firmware_hex,
+        requested_port,
+        avrdude_path,
+        allow_unverified,
+        TimingConfig::default(),
+    )
+}
+
+pub fn run_flash_with_timing(
+    firmware_hex: &Path,
+    requested_port: Option<&str>,
+    avrdude_path: Option<&Path>,
+    allow_unverified: bool,
+    timing: TimingConfig,
 ) -> Result<()> {
     let m = i18n::msg();
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
@@ -631,14 +744,13 @@ pub fn run_flash(
     let identity = info.to_auth_identity()?;
     let auth_code = compute_update_auth(&identity)?;
     println!("{}", m.flash_arming);
-    arm_and_prepare_bootloader(session, &auth_code)?;
+    arm_and_prepare_bootloader(session, &auth_code, timing)?;
 
     println!("{}", m.flash_writing);
     avrdude.write_flash(&target_port, firmware_hex)?;
 
     println!("{}", m.flash_waiting_reboot);
-    let (post_session, post_info) =
-        wait_and_probe_with_spinner(&target_port, Duration::from_secs(12))?;
+    let (post_session, post_info) = wait_and_probe_with_spinner(&target_port, timing)?;
     drop(post_session);
 
     let active_ver = post_info
@@ -660,6 +772,24 @@ pub fn run_rescue(
     timeout: Duration,
     avrdude_path: Option<&Path>,
     allow_unverified: bool,
+) -> Result<()> {
+    run_rescue_with_timing(
+        firmware_hex,
+        requested_port,
+        timeout,
+        avrdude_path,
+        allow_unverified,
+        TimingConfig::default(),
+    )
+}
+
+pub fn run_rescue_with_timing(
+    firmware_hex: &Path,
+    requested_port: Option<&str>,
+    timeout: Duration,
+    avrdude_path: Option<&Path>,
+    allow_unverified: bool,
+    timing: TimingConfig,
 ) -> Result<()> {
     let m = i18n::msg();
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
@@ -742,8 +872,7 @@ pub fn run_rescue(
     avrdude.write_flash(&target_port, firmware_hex)?;
 
     println!("{}", m.flash_waiting_reboot);
-    let (post_session, post_info) =
-        wait_and_probe_with_spinner(&target_port, Duration::from_secs(12))?;
+    let (post_session, post_info) = wait_and_probe_with_spinner(&target_port, timing)?;
     drop(post_session);
 
     let active_ver = post_info
@@ -759,7 +888,7 @@ pub fn run_rescue(
     Ok(())
 }
 
-fn probe_and_arm_bootloader(target_port: &str) -> Result<BoardInfo> {
+fn probe_and_arm_bootloader(target_port: &str, timing: TimingConfig) -> Result<BoardInfo> {
     let m = i18n::msg();
     let (session, info) = open_and_probe_with_spinner(target_port)?;
     ensure_idle_state_a(&info)?;
@@ -767,7 +896,7 @@ fn probe_and_arm_bootloader(target_port: &str) -> Result<BoardInfo> {
     let identity = info.to_auth_identity()?;
     let auth_code = compute_update_auth(&identity)?;
     println!("{}", m.flash_arming);
-    arm_and_prepare_bootloader(session, &auth_code)?;
+    arm_and_prepare_bootloader(session, &auth_code, timing)?;
 
     Ok(info)
 }
@@ -798,30 +927,42 @@ fn open_and_probe_with_spinner(target_port: &str) -> Result<(SerialSession, Boar
 
 fn wait_and_probe_with_spinner(
     target_port: &str,
-    timeout: Duration,
+    timing: TimingConfig,
 ) -> Result<(SerialSession, BoardInfo)> {
     with_spinner(&i18n::msg().spinner_wait_probe, || {
-        let mut session = wait_for_board_ready(target_port, timeout)?;
+        let mut session = wait_for_board_ready(target_port, timing)?;
         let info = session.probe_board_info()?;
         Ok((session, info))
     })
 }
 
-/// Arme le bootloader (`UpdateCodeOK` + `0x1B`), attend 10 s (marge WDT ATmega2560 à 5 V),
-/// envoie `0x00` + 50 ms pour synchroniser le bootloader STK500v2, puis libère le port série.
-fn arm_and_prepare_bootloader(mut session: SerialSession, auth_code: &str) -> Result<()> {
+/// Arme le bootloader (`UpdateCodeOK` + `0x1B`), attend la fenêtre watchdog,
+/// envoie `0x00` + temporisation pour synchroniser le bootloader STK500v2, puis libère le port série.
+fn arm_and_prepare_bootloader(
+    mut session: SerialSession,
+    auth_code: &str,
+    timing: TimingConfig,
+) -> Result<()> {
     let m = i18n::msg();
     with_spinner(&m.spinner_arm_auth, || session.arm_bootloader(auth_code))?;
     println!("{}", m.bootloader_armed);
-    wait_for_bootloader_boot(Duration::from_secs(10));
+    wait_for_bootloader_boot(timing.bootloader_boot_wait);
     session.send_bytes(&[0x00])?;
-    std::thread::sleep(Duration::from_millis(50));
+    if !timing.wake_settle.is_zero() {
+        std::thread::sleep(timing.wake_settle);
+    }
     drop(session);
     Ok(())
 }
 
 fn wait_for_bootloader_boot(total: Duration) {
     let steps = (total.as_millis() / 100) as u64;
+    if steps == 0 {
+        if !total.is_zero() {
+            std::thread::sleep(total);
+        }
+        return;
+    }
     let pb = ProgressBar::new(steps);
     pb.set_style(
         ProgressStyle::with_template(&i18n::msg().bootloader_progress)
@@ -835,13 +976,15 @@ fn wait_for_bootloader_boot(total: Duration) {
     pb.finish_and_clear();
 }
 
-fn wait_for_board_ready(port: &str, timeout: Duration) -> Result<SerialSession> {
-    std::thread::sleep(Duration::from_secs(3));
-    let deadline = Instant::now() + timeout;
+fn wait_for_board_ready(port: &str, timing: TimingConfig) -> Result<SerialSession> {
+    if !timing.post_flash_initial_wait.is_zero() {
+        std::thread::sleep(timing.post_flash_initial_wait);
+    }
+    let deadline = Instant::now() + timing.post_flash_probe_timeout;
 
     while Instant::now() < deadline {
         if let Ok(mut session) = SerialSession::open(port) {
-            let _ = session.send_supervisor_handshake();
+            let _ = session.send_supervisor_handshake_with_delay(timing.handshake_settle);
             if let Ok(Some(true)) = session.query_until(
                 &greenup_protocol::Command::Ping,
                 Duration::from_millis(800),
@@ -850,7 +993,7 @@ fn wait_for_board_ready(port: &str, timeout: Duration) -> Result<SerialSession> 
                 return Ok(session);
             }
         }
-        std::thread::sleep(Duration::from_millis(400));
+        std::thread::sleep(timing.poll_retry_delay);
     }
 
     bail!(
@@ -858,7 +1001,10 @@ fn wait_for_board_ready(port: &str, timeout: Duration) -> Result<SerialSession> 
         i18n::msg()
             .err_board_reboot_timeout
             .replace("{port}", port)
-            .replace("{secs}", &timeout.as_secs().to_string())
+            .replace(
+                "{secs}",
+                &timing.post_flash_probe_timeout.as_secs().to_string()
+            )
     )
 }
 
@@ -886,8 +1032,12 @@ fn resolve_target_port(requested_port: Option<&str>) -> Result<String> {
 }
 
 fn build_timestamped_backup_path(version_tag: &str) -> PathBuf {
+    build_timestamped_backup_path_in(Path::new(DEFAULT_BACKUPS_DIR), version_tag)
+}
+
+fn build_timestamped_backup_path_in(dir: &Path, version_tag: &str) -> PathBuf {
     let ts = Local::now().format("%Y%m%d_%H%M%S");
-    PathBuf::from(DEFAULT_BACKUPS_DIR).join(format!("backup_{version_tag}_{ts}.hex"))
+    dir.join(format!("backup_{version_tag}_{ts}.hex"))
 }
 
 fn find_manifest_or_err<'a>(

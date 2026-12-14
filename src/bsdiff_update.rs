@@ -290,4 +290,54 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn apply_bsdiff40_decodes_valid_patch_and_rejects_corrupted_inputs() {
+        // Patch BSDIFF40 minimal valide : old=b"ABCD" -> add=[1,2,0xFF,0] -> b"BDBD" + extra=b"XYZ" => b"BDBDXYZ"
+        const MINI_PATCH: [u8; 153] = [
+            66, 83, 68, 73, 70, 70, 52, 48, 41, 0, 0, 0, 0, 0, 0, 0, 42, 0, 0, 0, 0, 0, 0, 0, 7, 0,
+            0, 0, 0, 0, 0, 0, 66, 90, 104, 49, 49, 65, 89, 38, 83, 89, 42, 244, 41, 244, 0, 0, 5,
+            64, 0, 76, 8, 32, 0, 33, 153, 3, 52, 209, 89, 67, 28, 93, 201, 20, 225, 66, 64, 171,
+            208, 167, 208, 66, 90, 104, 49, 49, 65, 89, 38, 83, 89, 169, 152, 197, 244, 0, 0, 0,
+            192, 0, 240, 0, 0, 0, 160, 0, 33, 154, 104, 51, 77, 19, 60, 93, 201, 20, 225, 66, 66,
+            166, 99, 23, 208, 66, 90, 104, 49, 49, 65, 89, 38, 83, 89, 115, 164, 7, 119, 0, 0, 0,
+            2, 0, 0, 112, 32, 0, 33, 152, 25, 132, 97, 119, 36, 83, 133, 9, 7, 58, 64, 119, 112,
+        ];
+
+        let out = apply_bsdiff40(b"ABCD", &MINI_PATCH).expect("valid BSDIFF40 patch must decode");
+        assert_eq!(out, b"BDBDXYZ");
+
+        // Rejets structurels
+        assert!(apply_bsdiff40(b"ABCD", &MINI_PATCH[..16]).is_err());
+
+        let mut bad_magic = MINI_PATCH;
+        bad_magic[0] = b'X';
+        assert!(apply_bsdiff40(b"ABCD", &bad_magic).is_err());
+
+        let mut neg_ctrl = MINI_PATCH;
+        neg_ctrl[15] |= 0x80;
+        assert!(apply_bsdiff40(b"ABCD", &neg_ctrl).is_err());
+
+        let mut oob_len = MINI_PATCH;
+        oob_len[8] = 0xFF;
+        oob_len[9] = 0xFF;
+        assert!(apply_bsdiff40(b"ABCD", &oob_len).is_err());
+
+        assert!(apply_bsdiff40(b"ABCD", &MINI_PATCH[..100]).is_err());
+    }
+
+    #[test]
+    fn official_update_patch_lookup_and_source_validation() {
+        assert_eq!(
+            OfficialUpdatePatch::find_by_source_version("V01.18.10")
+                .unwrap()
+                .source_version,
+            "011810"
+        );
+        assert!(OfficialUpdatePatch::find_by_source_version("V99.99.99").is_none());
+
+        let updater = &OFFICIAL_UPDATE_PATCHES[0];
+        assert!(updater.apply(&[0u8; 100]).is_err());
+        assert!(updater.apply(&vec![0xAAu8; updater.source_size]).is_err());
+    }
 }
