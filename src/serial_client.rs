@@ -214,8 +214,15 @@ impl SerialSession {
 
     /// Envoie `RaspberryPiModeOK` pour activer le dialogue série (`KitCom:1`) après un reboot.
     pub fn send_supervisor_handshake(&mut self) -> Result<()> {
+        self.send_supervisor_handshake_with_delay(Duration::from_millis(200))
+    }
+
+    /// Variante paramétrable du délai post-`RaspberryPiModeOK` (utile pour accélérer les tests).
+    pub fn send_supervisor_handshake_with_delay(&mut self, settle: Duration) -> Result<()> {
         self.send_command(&Command::RaspberryPiModeOk)?;
-        std::thread::sleep(Duration::from_millis(200));
+        if !settle.is_zero() {
+            std::thread::sleep(settle);
+        }
         Ok(())
     }
 

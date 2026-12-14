@@ -368,6 +368,7 @@ dependencies = [
  "dialoguer",
  "greenup-driver",
  "greenup-protocol",
+ "greenup-simulator-boot",
  "hex",
  "ihex",
  "indicatif",
@@ -386,6 +387,18 @@ source = "git+https://github.com/BolzaW/greenup-link.git?tag=v2.2.0#ad5813748d89
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "greenup-simulator-boot"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "hex",
+ "ihex",
+ "libc",
+ "serialport",
+ "sha2",
 ]
 
 [[package]]

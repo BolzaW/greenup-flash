@@ -1,0 +1,22 @@
+[package]
+name = "greenup-simulator-boot"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "High-fidelity ATmega2560 bootloader (UART1 STK500v2 + UART0 BLE OTA) and entry-sequence simulator for Legrand Green'up Premium"
+
+[[bin]]
+name = "greenup-simulator-boot"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+hex = "0.4"
+ihex = "3.0"
+sha2 = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+serialport = { version = "4.10.1", default-features = false }

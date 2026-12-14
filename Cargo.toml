@@ -1,3 +1,7 @@
+[workspace]
+members = [".", "crates/greenup-simulator-boot"]
+default-members = ["."]
+
 [package]
 name = "greenup-flash"
 version = "1.2.0-dev"
@@ -5,6 +9,10 @@ edition = "2024"
 license = "MIT"
 description = "Safe firmware backup, in-memory differential patching, and flashing CLI for Legrand Green'up Premium EVSE (ATmega2560)"
 repository = "https://github.com/BolzaW/greenup-flash"
+
+[lib]
+name = "greenup_flash"
+path = "src/lib.rs"
 
 [[bin]]
 name = "greenup-flash"
@@ -27,3 +35,6 @@ serialport = { version = "4.10.1", default-features = false }
 sha2 = "0.10"
 thiserror = "2.0"
 tokio = { version = "1.53", features = ["full"] }
+
+[dev-dependencies]
+greenup-simulator-boot = { path = "crates/greenup-simulator-boot" }
