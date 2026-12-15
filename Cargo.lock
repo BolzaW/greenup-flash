@@ -346,8 +346,8 @@ dependencies = [
 
 [[package]]
 name = "greenup-driver"
-version = "2.2.0"
-source = "git+https://github.com/BolzaW/greenup-link.git?tag=v2.2.0#ad5813748d89d7e48502271c9418aa63c31915ac"
+version = "2.3.0"
+source = "git+https://github.com/BolzaW/greenup-link.git?tag=v2.3.0#c46f78c64fa8c47f6ae11e95a77c264e28b8f963"
 dependencies = [
  "chrono",
  "greenup-protocol",
@@ -382,8 +382,8 @@ dependencies = [
 
 [[package]]
 name = "greenup-protocol"
-version = "2.2.0"
-source = "git+https://github.com/BolzaW/greenup-link.git?tag=v2.2.0#ad5813748d89d7e48502271c9418aa63c31915ac"
+version = "2.3.0"
+source = "git+https://github.com/BolzaW/greenup-link.git?tag=v2.3.0#c46f78c64fa8c47f6ae11e95a77c264e28b8f963"
 dependencies = [
  "serde",
  "serde_json",

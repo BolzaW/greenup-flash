@@ -68,6 +68,80 @@ pub fn parse_stk500v2_frame(raw: &[u8]) -> Option<(u8, Vec<u8>, bool)> {
     Some((seq, body, expected_cs == actual_cs))
 }
 
+/// Vérifie si un corps de trame STK500v2 correspond à une réponse valide à `CMD_SIGN_ON`
+/// et extrait la signature ASCII (ex: `"AVRISP_2"`).
+pub fn extract_sign_on_signature(body: &[u8]) -> Option<String> {
+    if body.len() < 3 || body[0] != CMD_SIGN_ON || body[1] != 0x00 {
+        return None;
+    }
+    let sig_len = body[2] as usize;
+    if body.len() < 3 + sig_len || sig_len == 0 {
+        return None;
+    }
+    let sig: String = body[3..3 + sig_len]
+        .iter()
+        .map(|&b| if b.is_ascii_graphic() { b as char } else { '?' })
+        .collect();
+    Some(sig)
+}
+
+/// Scrutation active au démarrage à froid : envoie `CMD_SIGN_ON` toutes les ~200 ms sur `port_name`
+/// afin d'accrocher le bootloader STK500v2 durant sa fenêtre de 5 s au boot (UART1).
+///
+/// Dès réception d'une réponse `AVRISP_2` valide (checksum OK), libère immédiatement le port série
+/// pour laisser `avrdude` prendre la main.
+pub fn catch_bootloader_on_boot(port_name: &str, timeout: Duration) -> Result<String> {
+    ensure_port_not_in_use(port_name)?;
+
+    let sign_on = build_stk500v2_frame(1, &[CMD_SIGN_ON]);
+    let deadline = Instant::now() + timeout;
+    let mut port: Option<Box<dyn SerialPort>> = None;
+
+    while Instant::now() < deadline {
+        if port.is_none() {
+            match serialport::new(port_name, ATMEGA_BAUD_RATE)
+                .data_bits(DataBits::Eight)
+                .parity(Parity::None)
+                .stop_bits(StopBits::One)
+                .flow_control(FlowControl::None)
+                .timeout(Duration::from_millis(80))
+                .open()
+            {
+                Ok(p) => port = Some(p),
+                Err(_) => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+            }
+        }
+
+        if let Some(p) = port.as_mut() {
+            let _ = p.clear(serialport::ClearBuffer::Input);
+            if p.write_all(&sign_on).and_then(|_| p.flush()).is_err() {
+                port = None;
+                std::thread::sleep(Duration::from_millis(150));
+                continue;
+            }
+
+            let rx = read_bytes_for(p, Duration::from_millis(180));
+            if let Some((_, body, true)) = parse_stk500v2_frame(&rx)
+                && let Some(sig) = extract_sign_on_signature(&body)
+            {
+                drop(port);
+                return Ok(sig);
+            }
+        }
+    }
+
+    bail!(
+        "{}",
+        crate::i18n::msg()
+            .rescue_timeout
+            .replace("{port}", port_name)
+            .replace("{secs}", &timeout.as_secs().to_string())
+    )
+}
+
 fn open_raw_serial(port_name: &str) -> Result<Box<dyn SerialPort>> {
     ensure_port_not_in_use(port_name)?;
     serialport::new(port_name, ATMEGA_BAUD_RATE)
@@ -491,5 +565,20 @@ mod tests {
         assert_eq!(seq, 1);
         assert_eq!(body, vec![CMD_SIGN_ON]);
         assert!(cs_ok);
+    }
+
+    #[test]
+    fn extracts_avrisp2_sign_on_signature() {
+        let mut resp_body = vec![CMD_SIGN_ON, 0x00, 8];
+        resp_body.extend_from_slice(b"AVRISP_2");
+        let resp_frame = build_stk500v2_frame(1, &resp_body);
+        let (_, parsed_body, cs_ok) = parse_stk500v2_frame(&resp_frame).expect("must parse");
+        assert!(cs_ok);
+        assert_eq!(
+            extract_sign_on_signature(&parsed_body).as_deref(),
+            Some("AVRISP_2")
+        );
+        assert_eq!(extract_sign_on_signature(&[CMD_SIGN_ON, 0xC0, 0]), None);
+        assert_eq!(extract_sign_on_signature(&[CMD_GET_PARAMETER, 0x00]), None);
     }
 }

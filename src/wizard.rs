@@ -1,6 +1,8 @@
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
+use std::time::Duration;
+
 use anyhow::{Context, Result};
 use clap::CommandFactory;
 use dialoguer::console::{Term, style};
@@ -12,7 +14,8 @@ use crate::bootloader_debug;
 use crate::bsdiff_update::OFFICIAL_UPDATE_PATCHES;
 use crate::cli::Cli;
 use crate::commands::{
-    DEFAULT_BACKUPS_DIR, run_backup, run_flash, run_info, run_install_custom, run_patch, run_update,
+    DEFAULT_BACKUPS_DIR, run_backup, run_flash, run_info, run_install_custom, run_patch,
+    run_rescue, run_update,
 };
 use crate::i18n::{Lang, Messages};
 use crate::patch::PatchManifest;
@@ -41,6 +44,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
             msg.menu_info.as_str(),
             msg.menu_backup.as_str(),
             msg.menu_flash.as_str(),
+            msg.menu_rescue.as_str(),
             msg.menu_patch.as_str(),
             msg.menu_update.as_str(),
             msg.menu_language.as_str(),
@@ -63,7 +67,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
             .context(msg.selection_cancelled.clone())?;
 
         // Changement de langue à chaud avec nettoyage d'écran
-        if selection == 6 {
+        if selection == 7 {
             if let Some(new_lang) = prompt_language(&theme, lang, &msg)? {
                 lang = new_lang;
                 crate::i18n::set_lang(lang);
@@ -90,8 +94,9 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
             1 => wizard_info(&theme, manifests, &msg),
             2 => wizard_backup(&theme, &msg),
             3 => wizard_flash(&theme, &msg),
-            4 => wizard_patch(&theme, manifests, &msg),
-            5 => wizard_update(&theme, &msg),
+            4 => wizard_rescue(&theme, &msg),
+            5 => wizard_patch(&theme, manifests, &msg),
+            6 => wizard_update(&theme, &msg),
             _ => {
                 println!("{}", msg.goodbye);
                 return Ok(());
@@ -317,6 +322,39 @@ fn wizard_flash(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
     }
 
     run_flash(&firmware_hex, Some(&port), None, false)
+}
+
+fn wizard_rescue(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
+    let Some(firmware_hex) = prompt_hex_file(theme, &msg.flash_select_hex, msg)? else {
+        return Ok(());
+    };
+    let Some(port) = prompt_serial_port(theme, msg)? else {
+        return Ok(());
+    };
+
+    println!();
+    println!("{}", style(&msg.rescue_summary_title).bold());
+    println!(
+        "{}",
+        msg.flash_summary_file
+            .replace("{path}", &firmware_hex.display().to_string())
+    );
+    println!("{}", msg.flash_summary_port.replace("{port}", &port));
+    println!("{}", msg.rescue_summary_note);
+    println!();
+
+    if !prompt_yes_no(theme, &msg.rescue_confirm, msg, false)? {
+        println!("{}", msg.rescue_cancelled);
+        return Ok(());
+    }
+
+    run_rescue(
+        &firmware_hex,
+        Some(&port),
+        Duration::from_secs(60),
+        None,
+        false,
+    )
 }
 
 fn wizard_patch(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messages) -> Result<()> {
