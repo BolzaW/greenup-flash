@@ -169,7 +169,7 @@ For contributors and anyone who wants to build from source.
 
 - **Rust** (2024 edition, `rustc >= 1.85`)
 - **`avrdude` >= 6.3** in `PATH` (or passed via `--avrdude-path`) to talk to a real station
-- The core protocol & driver crates (`greenup-protocol`, `greenup-driver`) are fetched automatically by Cargo from [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.2.0`).
+- The core protocol & driver crates (`greenup-protocol`, `greenup-driver`) are fetched automatically by Cargo from [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.3.0`).
 
 ### Build & run
 
