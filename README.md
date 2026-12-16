@@ -106,6 +106,7 @@ A banner shows the embedded patches, the `avrdude` status and the safety reminde
 | **Diagnose station** | Reads the station identity, firmware version and state, and tells you which patch/update is compatible. |
 | **Backup current firmware** | Dumps the station's Flash into `./backups/` with a verification receipt. |
 | **Flash an authorized firmware** | Writes a verified firmware `.hex` file to the station. |
+| **[EMERGENCY] Recover a bricked station at boot (rescue)** | Catches the STK500v2 bootloader at cold boot (without `UpdateAuth`) to flash an official firmware or verified backup when the station no longer boots. |
 | **Patch an official `.hex` locally** | Applies the custom patch on a `V01.19.02` file, without any station connected. |
 | **Update an official `.hex` locally** | Upgrades a `V01.17.77` / `V01.18.10` file to `V01.19.02`, without any station connected. |
 | **Language** | Switches between English and French on the fly. |

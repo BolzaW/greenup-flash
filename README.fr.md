@@ -106,6 +106,7 @@ Un bandeau affiche les patchs embarqués, l'état d'`avrdude` et le rappel de s�
 | **Diagnostiquer la borne** | Lit l'identité, la version du firmware et l'état de la borne, et indique quel patch/mise à jour est compatible. |
 | **Sauvegarder le firmware actuel** | Copie la Flash de la borne dans `./backups/` avec un reçu de vérification. |
 | **Flasher un firmware autorisé** | Écrit sur la borne un fichier `.hex` vérifié. |
+| **[URGENCE] Récupérer une borne bloquée au démarrage (rescue)** | Accroche le bootloader STK500v2 au démarrage à froid (sans `UpdateAuth`) pour flasher un firmware officiel ou un backup vérifié lorsque la borne ne démarre plus. |
 | **Patcher un `.hex` officiel en local** | Applique le patch custom sur un fichier `V01.19.02`, sans borne connectée. |
 | **Mettre à jour un `.hex` officiel en local** | Passe un fichier `V01.17.77` / `V01.18.10` en `V01.19.02`, sans borne connectée. |
 | **Langue** | Bascule entre le français et l'anglais à la volée. |
