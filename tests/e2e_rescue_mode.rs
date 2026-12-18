@@ -21,14 +21,16 @@ mod rescue_tests {
     #[test]
     fn e2e_rescue_bricked_erased_flash_restores_level2_backup() {
         let Some(_avrdude) = find_local_avrdude() else {
-            eprintln!("[SKIP] avrdude >= 6.3 absent de l'environnement : test rescue ignoré.");
+            eprintln!(
+                "[SKIP] avrdude >= 6.3 not available in this environment: rescue test skipped."
+            );
             return;
         };
 
         let dir = temp_test_dir("rescue_bricked");
         let backup_hex = dir.join("rescue_backup.hex");
 
-        // Préparation d'un backup Niveau 2 valide (.hex + .meta.json)
+        // Prepare a valid Level 2 backup (.hex + .meta.json)
         let fw_bytes = SimMemory::build_synthetic_app_image(82_000, "V01.19.02", 0xAA);
         std::fs::write(&backup_hex, encode_intel_hex(&fw_bytes).unwrap()).unwrap();
         let meta_info = BoardInfo {
@@ -45,7 +47,7 @@ mod rescue_tests {
         };
         write_backup_metadata(&backup_hex, &meta_info, &fw_bytes).unwrap();
 
-        // Carte briquée : Flash applicative intégralement effacée (0xFF), démarrée en bootloader
+        // Bricked board: application Flash fully erased (0xFF), booted into bootloader
         let mut board = SimBoard::new(SimBoardConfig {
             identity: BoardIdentity::default(),
             initial_firmware: FirmwareProfile {
@@ -98,7 +100,9 @@ mod rescue_tests {
     #[test]
     fn e2e_rescue_catches_delayed_cold_boot_power_cycle() {
         let Some(_avrdude) = find_local_avrdude() else {
-            eprintln!("[SKIP] avrdude >= 6.3 absent de l'environnement : test rescue ignoré.");
+            eprintln!(
+                "[SKIP] avrdude >= 6.3 not available in this environment: rescue test skipped."
+            );
             return;
         };
 
@@ -142,7 +146,7 @@ mod rescue_tests {
             },
         );
 
-        // Simule un réarmement disjoncteur OFF->ON 350 ms après le début de l'attente rescue
+        // Simulate a circuit breaker OFF->ON re-arm 350 ms after the start of the rescue wait
         let board_ref = sim.worker.board.clone();
         let trigger_handle = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(350));
@@ -194,7 +198,7 @@ mod rescue_tests {
         };
         write_backup_metadata(&rescue_hex, &meta_info, &fw).unwrap();
 
-        // La borne reste en mode applicatif (jamais de passage en bootloader)
+        // The charger stays in application mode (never enters the bootloader)
         let sim = spawn_sim("V01.19.02", false, false, LifecycleTiming::fast_for_tests());
         let err = run_rescue_with_timing(
             &rescue_hex,

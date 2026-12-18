@@ -11,7 +11,7 @@ static CURRENT_LANG: AtomicU8 = AtomicU8::new(0); // 0 = Fr, 1 = En
 static MSG_FR: OnceLock<Messages> = OnceLock::new();
 static MSG_EN: OnceLock<Messages> = OnceLock::new();
 
-/// Langues supportées par l'interface interactive de `greenup-flash`.
+/// Languages supported by the interactive interface of `greenup-flash`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Lang {
     Fr,
@@ -19,7 +19,7 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// Détecte automatiquement la langue préférée à partir des variables d'environnement OS.
+    /// Automatically detects the preferred language from the OS environment variables.
     pub fn detect_system() -> Self {
         for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
             if let Ok(val) = std::env::var(var)
@@ -28,11 +28,11 @@ impl Lang {
                 return lang;
             }
         }
-        // Repli par défaut sur le français si aucune variable POSIX n'est définie (ex. Windows)
+        // Default fallback to French if no POSIX variable is set (e.g. Windows)
         Self::Fr
     }
 
-    /// Parse une chaîne de locale POSIX/BCP-47 (ex: `"fr_FR.UTF-8"`, `"en-US"`).
+    /// Parses a POSIX/BCP-47 locale string (e.g. `"fr_FR.UTF-8"`, `"en-US"`).
     pub fn from_locale_str(locale: &str) -> Option<Self> {
         let lower = locale.trim().to_ascii_lowercase();
         if lower.is_empty() || lower == "c" || lower == "posix" {
@@ -55,7 +55,7 @@ impl Lang {
     }
 }
 
-/// Définit la langue active pour l'ensemble des messages et erreurs de l'application.
+/// Sets the active language for all of the application's messages and errors.
 pub fn set_lang(lang: Lang) {
     let val = match lang {
         Lang::Fr => 0,
@@ -64,7 +64,7 @@ pub fn set_lang(lang: Lang) {
     CURRENT_LANG.store(val, Ordering::Relaxed);
 }
 
-/// Retourne la langue active.
+/// Returns the active language.
 pub fn current_lang() -> Lang {
     match CURRENT_LANG.load(Ordering::Relaxed) {
         1 => Lang::En,
@@ -72,7 +72,7 @@ pub fn current_lang() -> Lang {
     }
 }
 
-/// Retourne le catalogue de messages correspondant à la langue active (chargé une seule fois).
+/// Returns the message catalog for the active language (loaded only once).
 pub fn msg() -> &'static Messages {
     match current_lang() {
         Lang::Fr => MSG_FR.get_or_init(|| Messages::load(Lang::Fr)),
@@ -80,7 +80,7 @@ pub fn msg() -> &'static Messages {
     }
 }
 
-/// Catalogue typé des textes de l'interface (chargé depuis `locales/fr.json` ou `locales/en.json`).
+/// Typed catalog of interface texts (loaded from `locales/fr.json` or `locales/en.json`).
 #[derive(Debug, Clone, Deserialize)]
 pub struct Messages {
     pub banner_title: String,
@@ -319,10 +319,85 @@ pub struct Messages {
     pub serial_auth_rejected: String,
     pub serial_auth_timeout: String,
     pub serial_port_in_use: String,
+
+    // `bsdiff_update`, `serial_client`, `firmware_trust`, `intel_hex`, `auth` modules and debug menu
+    pub bsdiff_src_size: String,
+    pub bsdiff_src_sha: String,
+    pub bsdiff_apply_fail: String,
+    pub bsdiff_tgt_size: String,
+    pub bsdiff_tgt_sha: String,
+    pub bsdiff_truncated_header: String,
+    pub bsdiff_bad_magic: String,
+    pub bsdiff_negative_header: String,
+    pub bsdiff_blocks_overflow: String,
+    pub bsdiff_bad_ctrl_tuple: String,
+    pub bsdiff_ctrl_read_fail: String,
+    pub bsdiff_diff_read_fail: String,
+    pub bsdiff_extra_read_fail: String,
+    pub port_type_serial: String,
+    pub serial_missing_param: String,
+    pub serial_open_fail: String,
+    pub serial_write_fail: String,
+    pub serial_flush_fail: String,
+    pub serial_read_fail: String,
+    pub trust_meta_serial_missing: String,
+    pub trust_meta_serialize_fail: String,
+    pub trust_meta_write_fail: String,
+    pub trust_meta_read_fail: String,
+    pub trust_meta_invalid: String,
+    pub ihex_read_fail: String,
+    pub ihex_no_data: String,
+    pub ihex_encode_fail: String,
+    pub auth_prod_invalid: String,
+    pub auth_sw_invalid: String,
+    pub auth_hw_invalid: String,
+    pub auth_sn_invalid: String,
+    pub auth_ref_invalid: String,
+    pub auth_non_ascii: String,
+    pub dbg_menu_title: String,
+    pub dbg_item_detect: String,
+    pub dbg_item_sign_on: String,
+    pub dbg_item_get_param: String,
+    pub dbg_item_enter_prog: String,
+    pub dbg_item_leave_prog: String,
+    pub dbg_item_full_seq: String,
+    pub dbg_item_pulse_both: String,
+    pub dbg_item_pulse_dtr: String,
+    pub dbg_item_pulse_rts: String,
+    pub dbg_item_avrdude_stk: String,
+    pub dbg_item_avrdude_wiring: String,
+    pub dbg_item_ping: String,
+    pub dbg_item_extract: String,
+    pub dbg_item_back: String,
+    pub dbg_tx_error: String,
+    pub dbg_rx_none: String,
+    pub dbg_detecting: String,
+    pub dbg_open_failed: String,
+    pub dbg_mode_app: String,
+    pub dbg_no_pong: String,
+    pub dbg_mode_bootloader: String,
+    pub dbg_unknown_bytes: String,
+    pub dbg_no_response: String,
+    pub dbg_pulse_start: String,
+    pub dbg_pulse_rx: String,
+    pub dbg_pulse_done: String,
+    pub dbg_avrdude_test: String,
+    pub dbg_connecting: String,
+    pub dbg_extract_refused: String,
+    pub dbg_waiting_bootloader: String,
+    pub dbg_no_bootloader_data: String,
+    pub dbg_extract_ok: String,
+    pub dbg_extract_range: String,
+    pub dbg_ping_result: String,
+    pub dbg_ping_ok: String,
+    pub dbg_ping_timeout: String,
+    pub dbg_error: String,
+    pub dbg_press_enter: String,
+    pub dbg_open_raw_fail: String,
 }
 
 impl Messages {
-    /// Charge le catalogue embarqué pour la langue demandée.
+    /// Loads the embedded catalog for the requested language.
     pub fn load(lang: Lang) -> Self {
         let raw = match lang {
             Lang::Fr => LOCALE_FR,
@@ -345,6 +420,19 @@ mod tests {
         assert_ne!(fr.menu_quit, en.menu_quit);
         assert_ne!(fr.cmd_info_connecting, en.cmd_info_connecting);
         assert_ne!(fr.avrdude_reading_warn, en.avrdude_reading_warn);
+    }
+
+    #[test]
+    fn locales_have_identical_keys() {
+        let keys = |raw: &str| -> std::collections::BTreeSet<String> {
+            let v: serde_json::Value = serde_json::from_str(raw).expect("valid JSON");
+            v.as_object()
+                .expect("JSON object")
+                .keys()
+                .cloned()
+                .collect()
+        };
+        assert_eq!(keys(LOCALE_FR), keys(LOCALE_EN));
     }
 
     #[test]

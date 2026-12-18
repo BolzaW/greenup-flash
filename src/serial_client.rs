@@ -9,14 +9,14 @@ use serialport::{DataBits, FlowControl, Parity, SerialPort, SerialPortType, Stop
 
 use crate::auth::BoardAuthIdentity;
 
-/// Informations sur un port série détecté sur la machine hôte.
+/// Information about a serial port detected on the host machine.
 #[derive(Debug, Clone)]
 pub struct DetectedPort {
     pub name: String,
     pub description: String,
 }
 
-/// Informations collectées lors d'un diagnostic de la carte de puissance.
+/// Information collected during a diagnostic of the power board.
 #[derive(Debug, Clone)]
 pub struct BoardInfo {
     pub port: String,
@@ -32,18 +32,21 @@ pub struct BoardInfo {
 }
 
 impl BoardInfo {
-    /// Retourne `true` uniquement si la borne est au repos complet (`State:A`).
+    /// Returns `true` only if the charging station is fully idle (`State:A`).
     pub fn is_idle_state_a(&self) -> bool {
         self.state
             .as_deref()
             .is_some_and(|s| s.eq_ignore_ascii_case("A"))
     }
 
-    /// Convertit les champs collectés en identité complète pour `UpdateAuth:`.
+    /// Converts the collected fields into a complete identity for `UpdateAuth:`.
     pub fn to_auth_identity(&self) -> Result<BoardAuthIdentity> {
         let missing = |field: &str| {
             anyhow::anyhow!(
-                "Paramètre borne manquant ({field}) : impossible de calculer UpdateAuth:"
+                "{}",
+                crate::i18n::msg()
+                    .serial_missing_param
+                    .replace("{field}", field)
             )
         };
         Ok(BoardAuthIdentity {
@@ -68,7 +71,7 @@ impl BoardInfo {
     }
 }
 
-/// Liste les ports série disponibles sur l'OS avec une description lisible.
+/// Lists the serial ports available on the OS with a readable description.
 pub fn list_serial_ports() -> Vec<DetectedPort> {
     let mut ports: Vec<DetectedPort> = serialport::available_ports()
         .unwrap_or_default()
@@ -87,7 +90,7 @@ pub fn list_serial_ports() -> Vec<DetectedPort> {
                 }
                 SerialPortType::BluetoothPort => "Bluetooth".to_string(),
                 SerialPortType::PciPort => "PCI".to_string(),
-                SerialPortType::Unknown => "Port série".to_string(),
+                SerialPortType::Unknown => crate::i18n::msg().port_type_serial.clone(),
             };
             DetectedPort {
                 name: info.port_name,
@@ -100,16 +103,16 @@ pub fn list_serial_ports() -> Vec<DetectedPort> {
     ports
 }
 
-/// Session série synchrone et déterministe vers la carte ATmega2560.
+/// Synchronous, deterministic serial session to the ATmega2560 board.
 ///
-/// La fermeture (`drop`) libère immédiatement le descripteur OS avant d'invoquer `avrdude`.
+/// Closing it (`drop`) immediately releases the OS descriptor before `avrdude` is invoked.
 pub struct SerialSession {
     port_name: String,
     port: Box<dyn SerialPort>,
 }
 
 impl SerialSession {
-    /// Ouvre le port série à 115200 bauds (8N1) sans contrôle de flux.
+    /// Opens the serial port at 115200 baud (8N1) without flow control.
     pub fn open(port_name: &str) -> Result<Self> {
         ensure_port_not_in_use(port_name)?;
 
@@ -121,10 +124,10 @@ impl SerialSession {
             .timeout(Duration::from_millis(250))
             .open()
             .with_context(|| {
-                format!(
-                    "Impossible d'ouvrir le port série '{port_name}' ({ATMEGA_BAUD_RATE} 8N1). \
-                     Vérifiez qu'aucun autre processus (greenup-link, service Java) ne l'utilise."
-                )
+                crate::i18n::msg()
+                    .serial_open_fail
+                    .replace("{port}", port_name)
+                    .replace("{baud}", &ATMEGA_BAUD_RATE.to_string())
             })?;
 
         Ok(Self {
@@ -133,7 +136,7 @@ impl SerialSession {
         })
     }
 
-    /// Envoie une trame ASCII brute terminée par `\r`.
+    /// Sends a raw ASCII frame terminated by `\r`.
     pub fn send_raw(&mut self, frame: &str) -> Result<()> {
         let _ = self.port.clear(serialport::ClearBuffer::Input);
         let payload = if frame.ends_with(FRAME_TERMINATOR) {
@@ -141,22 +144,26 @@ impl SerialSession {
         } else {
             format!("{frame}{FRAME_TERMINATOR}")
         };
-        self.port
-            .write_all(payload.as_bytes())
-            .with_context(|| format!("Échec d'écriture sur '{}'", self.port_name))?;
-        self.port
-            .flush()
-            .with_context(|| format!("Échec de flush sur '{}'", self.port_name))?;
+        self.port.write_all(payload.as_bytes()).with_context(|| {
+            crate::i18n::msg()
+                .serial_write_fail
+                .replace("{port}", &self.port_name)
+        })?;
+        self.port.flush().with_context(|| {
+            crate::i18n::msg()
+                .serial_flush_fail
+                .replace("{port}", &self.port_name)
+        })?;
         Ok(())
     }
 
-    /// Envoie une commande typée `greenup_protocol::Command`.
+    /// Sends a typed `greenup_protocol::Command`.
     pub fn send_command(&mut self, cmd: &Command) -> Result<()> {
         let encoded = cmd.encode();
         self.send_raw(&encoded)
     }
 
-    /// Envoie une commande et attend jusqu'au `timeout` la première ligne satisfaisant `matcher`.
+    /// Sends a command and waits up to `timeout` for the first line satisfying `matcher`.
     pub fn query_until<T, F>(
         &mut self,
         cmd: &Command,
@@ -170,7 +177,7 @@ impl SerialSession {
         self.read_until(timeout, |line, ev| matcher(line, ev))
     }
 
-    /// Lit les lignes entrantes jusqu'au `timeout` en appliquant `matcher`.
+    /// Reads incoming lines until `timeout`, applying `matcher`.
     pub fn read_until<T, F>(&mut self, timeout: Duration, mut matcher: F) -> Result<Option<T>>
     where
         F: FnMut(&str, &ProtocolEvent) -> Option<T>,
@@ -203,8 +210,11 @@ impl SerialSession {
                     continue;
                 }
                 Err(e) => {
-                    return Err(e)
-                        .with_context(|| format!("Erreur de lecture sur '{}'", self.port_name));
+                    return Err(e).with_context(|| {
+                        crate::i18n::msg()
+                            .serial_read_fail
+                            .replace("{port}", &self.port_name)
+                    });
                 }
             }
         }
@@ -212,12 +222,12 @@ impl SerialSession {
         Ok(None)
     }
 
-    /// Envoie `RaspberryPiModeOK` pour activer le dialogue série (`KitCom:1`) après un reboot.
+    /// Sends `RaspberryPiModeOK` to enable serial dialogue (`KitCom:1`) after a reboot.
     pub fn send_supervisor_handshake(&mut self) -> Result<()> {
         self.send_supervisor_handshake_with_delay(Duration::from_millis(200))
     }
 
-    /// Variante paramétrable du délai post-`RaspberryPiModeOK` (utile pour accélérer les tests).
+    /// Configurable variant of the post-`RaspberryPiModeOK` delay (useful to speed up tests).
     pub fn send_supervisor_handshake_with_delay(&mut self, settle: Duration) -> Result<()> {
         self.send_command(&Command::RaspberryPiModeOk)?;
         if !settle.is_zero() {
@@ -226,7 +236,7 @@ impl SerialSession {
         Ok(())
     }
 
-    /// Interroge l'ensemble des informations de diagnostic de la borne.
+    /// Queries all of the station's diagnostic information.
     pub fn probe_board_info(&mut self) -> Result<BoardInfo> {
         let timeout = Duration::from_millis(1200);
 
@@ -325,15 +335,15 @@ impl SerialSession {
         })
     }
 
-    /// Envoie une séquence d'octets bruts sur le port série avec flush immédiat.
+    /// Sends a sequence of raw bytes on the serial port with an immediate flush.
     pub fn send_bytes(&mut self, bytes: &[u8]) -> Result<()> {
         self.port.write_all(bytes)?;
         self.port.flush()?;
         Ok(())
     }
 
-    /// Envoie `UpdateAuth:<code>`, attend `UpdateCodeOK`, puis envoie `0x1B` (ESC)
-    /// pour déclencher immédiatement le basculement watchdog vers le bootloader STK500v2.
+    /// Sends `UpdateAuth:<code>`, waits for `UpdateCodeOK`, then sends `0x1B` (ESC)
+    /// to immediately trigger the watchdog switch to the STK500v2 bootloader.
     pub fn arm_bootloader(&mut self, auth_code: &str) -> Result<()> {
         let cmd = format!("UpdateAuth:{auth_code}");
         self.send_raw(&cmd)?;
@@ -355,7 +365,7 @@ impl SerialSession {
 
         match result {
             Some(Ok(())) => {
-                // Envoi du caractère ESC (0x1B) pour lancer la transition vers le bootloader (~8s)
+                // Send the ESC character (0x1B) to start the transition to the bootloader (~8s)
                 let _ = self.port.write_all(&[0x1B]).and_then(|_| self.port.flush());
                 Ok(())
             }
@@ -370,10 +380,10 @@ impl SerialSession {
     }
 }
 
-/// Vérifie sous Linux qu'aucun autre processus (`/proc/<pid>/fd`) ne tient déjà le port série ouvert.
+/// Checks on Linux that no other process (`/proc/<pid>/fd`) already holds the serial port open.
 ///
-/// Indispensable sur Raspberry Pi où la stack Java Legrand (ou `greenup-link`) pourrait ne pas
-/// poser `TIOCEXCL` ou se reconnecter pendant la bascule vers `avrdude`.
+/// Essential on Raspberry Pi, where the Legrand Java stack (or `greenup-link`) might not
+/// set `TIOCEXCL` or might reconnect during the switch to `avrdude`.
 #[cfg(target_os = "linux")]
 pub fn ensure_port_not_in_use(port_name: &str) -> Result<()> {
     let target =

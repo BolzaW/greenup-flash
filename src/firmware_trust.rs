@@ -9,14 +9,14 @@ use crate::patch::sha256_hex;
 use crate::serial_client::BoardInfo;
 use crate::whitelist::{OfficialFirmwareEntry, find_whitelisted_official};
 
-/// Taille minimale réaliste d'un firmware Legrand Green'up Premium (octets).
+/// Realistic minimum size of a Legrand Green'up Premium firmware (bytes).
 pub const MIN_FIRMWARE_APP_SIZE: usize = 80_000;
 
-/// Chaînes vitales du protocole UART/bootloader devant impérativement exister dans le binaire
-/// pour garantir que la borne reste joignable et récupérable après flash.
+/// Vital UART/bootloader protocol strings that must be present in the binary
+/// to ensure the station remains reachable and recoverable after flashing.
 const REQUIRED_LEGRAND_MARKERS: &[&[u8]] = &[b"UpdateCodeOK", b"RaspberryPiModeOK", b"State:"];
 
-/// Reçu cryptographique généré à côté d'un backup `.hex` pour prouver son intégrité et sa provenance.
+/// Cryptographic receipt generated next to a `.hex` backup to prove its integrity and provenance.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BackupMetadata {
     pub schema_version: u32,
@@ -30,23 +30,23 @@ pub struct BackupMetadata {
     pub sha256: String,
 }
 
-/// Résultat de l'évaluation de confiance à 3 niveaux avant tout flash direct.
+/// Result of the 3-level trust evaluation before any direct flash.
 #[derive(Debug, Clone)]
 pub enum FirmwareTrust<'a> {
-    /// Niveau 1 : présent dans la whitelist SHA-256 officielle/figée.
+    /// Level 1: present in the official/frozen SHA-256 whitelist.
     Level1Whitelisted(&'a OfficialFirmwareEntry),
-    /// Niveau 2 : sauvegarde locale intacte vérifiée par `.meta.json` pour cette borne précise.
+    /// Level 2: intact local backup verified by `.meta.json` for this specific station.
     Level2VerifiedBackup(BackupMetadata),
-    /// Niveau 3 : binaire non vérifié autorisé explicitement en CLI (`--allow-unverified`) après sanity checks.
+    /// Level 3: unverified binary explicitly allowed on the CLI (`--allow-unverified`) after sanity checks.
     Level3UnverifiedExpert { size: usize, sha256: String },
 }
 
-/// Retourne le chemin du fichier compagnon `.meta.json` associé à un `.hex`.
+/// Returns the path of the `.meta.json` companion file associated with a `.hex`.
 pub fn metadata_path_for(hex_path: &Path) -> PathBuf {
     hex_path.with_extension("meta.json")
 }
 
-/// Écrit le reçu `.meta.json` à côté d'un fichier `.hex` sauvegardé depuis une borne authentifiée.
+/// Writes the `.meta.json` receipt next to a `.hex` file backed up from an authenticated station.
 pub fn write_backup_metadata(
     hex_path: &Path,
     info: &BoardInfo,
@@ -57,7 +57,7 @@ pub fn write_backup_metadata(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .context("Impossible d'écrire le reçu .meta.json : numéro de série borne manquant")?;
+        .with_context(|| crate::i18n::msg().trust_meta_serial_missing.clone())?;
 
     let meta = BackupMetadata {
         schema_version: 1,
@@ -73,18 +73,17 @@ pub fn write_backup_metadata(
 
     let meta_path = metadata_path_for(hex_path);
     let json = serde_json::to_string_pretty(&meta)
-        .context("Impossible de sérialiser les métadonnées de sauvegarde")?;
+        .with_context(|| crate::i18n::msg().trust_meta_serialize_fail.clone())?;
     std::fs::write(&meta_path, json).with_context(|| {
-        format!(
-            "Impossible d'écrire le fichier de métadonnées : {}",
-            meta_path.display()
-        )
+        crate::i18n::msg()
+            .trust_meta_write_fail
+            .replace("{path}", &meta_path.display().to_string())
     })?;
 
     Ok(meta_path)
 }
 
-/// Charge le reçu `.meta.json` compagnon s'il existe à côté du `.hex`.
+/// Loads the companion `.meta.json` receipt if it exists next to the `.hex`.
 pub fn load_backup_metadata(hex_path: &Path) -> Result<Option<BackupMetadata>> {
     let meta_path = metadata_path_for(hex_path);
     if !meta_path.exists() {
@@ -92,25 +91,23 @@ pub fn load_backup_metadata(hex_path: &Path) -> Result<Option<BackupMetadata>> {
     }
 
     let raw = std::fs::read_to_string(&meta_path).with_context(|| {
-        format!(
-            "Impossible de lire le fichier de métadonnées : {}",
-            meta_path.display()
-        )
+        crate::i18n::msg()
+            .trust_meta_read_fail
+            .replace("{path}", &meta_path.display().to_string())
     })?;
     let meta: BackupMetadata = serde_json::from_str(&raw).with_context(|| {
-        format!(
-            "Reçu .meta.json invalide ou corrompu : {}",
-            meta_path.display()
-        )
+        crate::i18n::msg()
+            .trust_meta_invalid
+            .replace("{path}", &meta_path.display().to_string())
     })?;
     Ok(Some(meta))
 }
 
-/// Contrôles structurels transversaux (AVR ATmega2560 + marqueurs vitaux Legrand)
-/// appliqués systématiquement sur tout firmware hors whitelist.
+/// Cross-cutting structural checks (AVR ATmega2560 + vital Legrand markers)
+/// applied systematically to any firmware outside the whitelist.
 pub fn verify_avr_legrand_sanity(raw_binary: &[u8]) -> Result<()> {
     let m = crate::i18n::msg();
-    // 1. Protection absolue du bootloader (>= 0x3E000)
+    // 1. Absolute bootloader protection (>= 0x3E000)
     if raw_binary.len() > ATMEGA2560_BOOTLOADER_OFFSET
         && raw_binary[ATMEGA2560_BOOTLOADER_OFFSET..]
             .iter()
@@ -123,7 +120,7 @@ pub fn verify_avr_legrand_sanity(raw_binary: &[u8]) -> Result<()> {
         );
     }
 
-    // 2. Taille applicative cohérente
+    // 2. Consistent application size
     let app = strip_bootloader_and_trim_ff(raw_binary);
     if app.len() < MIN_FIRMWARE_APP_SIZE || app.len() > ATMEGA2560_BOOTLOADER_OFFSET {
         bail!(
@@ -135,7 +132,7 @@ pub fn verify_avr_legrand_sanity(raw_binary: &[u8]) -> Result<()> {
         );
     }
 
-    // 3. Vecteur de reset AVR ATmega2560 valide : instruction JMP (1001 010k kkkk 110k -> word & 0xFE0E == 0x940C)
+    // 3. Valid AVR ATmega2560 reset vector: JMP instruction (1001 010k kkkk 110k -> word & 0xFE0E == 0x940C)
     let reset_word = u16::from_le_bytes([app[0], app[1]]);
     if (reset_word & 0xFE0E) != 0x940C {
         bail!(
@@ -145,7 +142,7 @@ pub fn verify_avr_legrand_sanity(raw_binary: &[u8]) -> Result<()> {
         );
     }
 
-    // 4. Empreinte structurelle Legrand : chaînes vitales pour garder la borne joignable sur UART
+    // 4. Legrand structural fingerprint: vital strings to keep the station reachable over UART
     for marker in REQUIRED_LEGRAND_MARKERS {
         if !contains_subslice(app, marker) {
             let label = String::from_utf8_lossy(marker);
@@ -156,7 +153,7 @@ pub fn verify_avr_legrand_sanity(raw_binary: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Pré-validation locale (avant d'ouvrir le port série) afin d'échouer au plus tôt sur un fichier invalide.
+/// Local pre-validation (before opening the serial port) to fail as early as possible on an invalid file.
 pub fn precheck_firmware_before_connect(
     hex_path: &Path,
     raw_binary: &[u8],
@@ -203,11 +200,11 @@ pub fn precheck_firmware_before_connect(
     }
 }
 
-/// Finalise la décision de confiance hors-ligne (mode `rescue`, sans identité borne lue sur UART).
+/// Finalizes the offline trust decision (`rescue` mode, no station identity read over UART).
 ///
-/// - Niveau 1 (Whitelist) : autorisé directement.
-/// - Niveau 2 (Backup `.meta.json` intègre + contrôles AVR/Legrand OK) : autorisé sans recoupement SN.
-/// - Niveau 3 (`--allow-unverified`) : autorisé après contrôles AVR/Legrand et confirmation `FLASH`.
+/// - Level 1 (Whitelist): allowed directly.
+/// - Level 2 (intact `.meta.json` backup + AVR/Legrand checks OK): allowed without serial-number cross-check.
+/// - Level 3 (`--allow-unverified`): allowed after AVR/Legrand checks and `FLASH` confirmation.
 pub fn resolve_trust_offline<'a>(
     raw_binary: &[u8],
     verified_meta: Option<BackupMetadata>,
@@ -234,7 +231,7 @@ pub fn resolve_trust_offline<'a>(
     bail!("{}", m.trust_not_approved_l1_l2)
 }
 
-/// Finalise la décision de confiance (Niveaux 1, 2 ou 3) une fois l'identité de la borne lue sur UART.
+/// Finalizes the trust decision (Levels 1, 2 or 3) once the station identity has been read over UART.
 pub fn resolve_trust_with_board<'a>(
     raw_binary: &[u8],
     verified_meta: Option<BackupMetadata>,

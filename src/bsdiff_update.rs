@@ -15,8 +15,8 @@ const BSDIFF_011810_TO_011902: &[u8] =
 const V01_19_02_SIZE: usize = 147_602;
 const V01_19_02_SHA256: &str = "830209a58f51c6e92db305cf4c8b3eb00d0e155b3d95c208623a29b8e62d65bd";
 
-/// Définition d'un patch officiel `bsdiff` embarqué permettant de mettre à jour une version
-/// officielle Legrand antérieure vers `V01.19.02` avec double vérification SHA-256.
+/// Definition of an embedded official `bsdiff` patch that upgrades an earlier official
+/// Legrand version to `V01.19.02`, with double SHA-256 verification.
 #[derive(Debug, Clone, Copy)]
 pub struct OfficialUpdatePatch {
     pub mcu: &'static str,
@@ -29,7 +29,7 @@ pub struct OfficialUpdatePatch {
     pub bsdiff_bytes: &'static [u8],
 }
 
-/// Catalogue des mises à jour officielles `bsdiff` embarquées dans le binaire.
+/// Catalog of official `bsdiff` updates embedded in the binary.
 pub const OFFICIAL_UPDATE_PATCHES: &[OfficialUpdatePatch] = &[
     OfficialUpdatePatch {
         mcu: "ATmega2560",
@@ -54,7 +54,7 @@ pub const OFFICIAL_UPDATE_PATCHES: &[OfficialUpdatePatch] = &[
 ];
 
 impl OfficialUpdatePatch {
-    /// Recherche un patch `bsdiff` officiel correspondant au buffer source via son SHA-256 exact.
+    /// Looks up an official `bsdiff` patch matching the source buffer by its exact SHA-256.
     pub fn find_matching_source(source_bytes: &[u8]) -> Option<&'static Self> {
         OFFICIAL_UPDATE_PATCHES.iter().find(|u| {
             source_bytes.len() >= u.source_size
@@ -62,7 +62,7 @@ impl OfficialUpdatePatch {
         })
     }
 
-    /// Recherche un patch `bsdiff` officiel compatible avec une version firmware (ex: `"V01.18.10"` ou `"011810"`).
+    /// Looks up an official `bsdiff` patch compatible with a firmware version (e.g. `"V01.18.10"` or `"011810"`).
     pub fn find_by_source_version(fw_version: &str) -> Option<&'static Self> {
         let compact: String = fw_version.chars().filter(|c| c.is_ascii_digit()).collect();
         OFFICIAL_UPDATE_PATCHES
@@ -70,15 +70,17 @@ impl OfficialUpdatePatch {
             .find(|u| u.source_version == compact)
     }
 
-    /// Applique le patch `BSDIFF40` en mémoire avec double vérification SHA-256 (source + cible).
+    /// Applies the `BSDIFF40` patch in memory with double SHA-256 verification (source + target).
     pub fn apply(&self, source_bytes: &[u8]) -> Result<Vec<u8>> {
         if source_bytes.len() < self.source_size {
             bail!(
-                "Taille source inattendue pour la mise à jour V{} -> V{} : attendu {} octets, reçu {} octets",
-                self.source_version,
-                self.target_version,
-                self.source_size,
-                source_bytes.len()
+                "{}",
+                crate::i18n::msg()
+                    .bsdiff_src_size
+                    .replace("{src}", self.source_version)
+                    .replace("{tgt}", self.target_version)
+                    .replace("{expected}", &self.source_size.to_string())
+                    .replace("{actual}", &source_bytes.len().to_string())
             );
         }
 
@@ -86,35 +88,41 @@ impl OfficialUpdatePatch {
         let actual_source_sha = sha256_hex(source_slice);
         if actual_source_sha != self.source_sha256 {
             bail!(
-                "SHA-256 source non reconnu pour V{} -> V{} : attendu {}, calculé {}",
-                self.source_version,
-                self.target_version,
-                self.source_sha256,
-                actual_source_sha
+                "{}",
+                crate::i18n::msg()
+                    .bsdiff_src_sha
+                    .replace("{src}", self.source_version)
+                    .replace("{tgt}", self.target_version)
+                    .replace("{expected}", self.source_sha256)
+                    .replace("{actual}", &actual_source_sha)
             );
         }
 
         let target = apply_bsdiff40(source_slice, self.bsdiff_bytes).with_context(|| {
-            format!(
-                "Échec d'application du patch bsdiff V{} -> V{}",
-                self.source_version, self.target_version
-            )
+            crate::i18n::msg()
+                .bsdiff_apply_fail
+                .replace("{src}", self.source_version)
+                .replace("{tgt}", self.target_version)
         })?;
 
         if target.len() != self.target_size {
             bail!(
-                "Taille cible incohérente après bsdiff : attendu {} octets, obtenu {} octets",
-                self.target_size,
-                target.len()
+                "{}",
+                crate::i18n::msg()
+                    .bsdiff_tgt_size
+                    .replace("{expected}", &self.target_size.to_string())
+                    .replace("{actual}", &target.len().to_string())
             );
         }
 
         let actual_target_sha = sha256_hex(&target);
         if actual_target_sha != self.target_sha256 {
             bail!(
-                "Échec du contrôle d'intégrité SHA-256 post-update : attendu {}, calculé {}",
-                self.target_sha256,
-                actual_target_sha
+                "{}",
+                crate::i18n::msg()
+                    .bsdiff_tgt_sha
+                    .replace("{expected}", self.target_sha256)
+                    .replace("{actual}", &actual_target_sha)
             );
         }
 
@@ -122,14 +130,14 @@ impl OfficialUpdatePatch {
     }
 }
 
-/// Applique un fichier patch au format standard `BSDIFF40` (3 flux bzip2 : control, diff, extra)
-/// en Rust pur sans dépendance C ni code `unsafe`.
+/// Applies a patch file in the standard `BSDIFF40` format (3 bzip2 streams: control, diff, extra)
+/// in pure Rust, with no C dependency and no `unsafe` code.
 pub fn apply_bsdiff40(old: &[u8], patch: &[u8]) -> Result<Vec<u8>> {
     if patch.len() < 32 {
-        bail!("Patch BSDIFF40 tronqué (en-tête < 32 octets)");
+        bail!("{}", crate::i18n::msg().bsdiff_truncated_header);
     }
     if &patch[0..8] != BSDIFF_MAGIC {
-        bail!("Signature magique BSDIFF40 invalide");
+        bail!("{}", crate::i18n::msg().bsdiff_bad_magic);
     }
 
     let ctrl_len = decode_offtin(&patch[8..16])?;
@@ -138,26 +146,34 @@ pub fn apply_bsdiff40(old: &[u8], patch: &[u8]) -> Result<Vec<u8>> {
 
     if ctrl_len < 0 || diff_len < 0 || new_size < 0 {
         bail!(
-            "En-tête BSDIFF40 corrompu (valeurs négatives : ctrl={ctrl_len}, diff={diff_len}, new={new_size})"
+            "{}",
+            crate::i18n::msg()
+                .bsdiff_negative_header
+                .replace("{ctrl}", &ctrl_len.to_string())
+                .replace("{diff}", &diff_len.to_string())
+                .replace("{new}", &new_size.to_string())
         );
     }
 
-    let ctrl_len = usize::try_from(ctrl_len).context("ctrl_len dépasse usize")?;
-    let diff_len = usize::try_from(diff_len).context("diff_len dépasse usize")?;
-    let new_size = usize::try_from(new_size).context("new_size dépasse usize")?;
+    let ctrl_len = usize::try_from(ctrl_len).context("ctrl_len exceeds usize")?;
+    let diff_len = usize::try_from(diff_len).context("diff_len exceeds usize")?;
+    let new_size = usize::try_from(new_size).context("new_size exceeds usize")?;
 
     let ctrl_start = 32usize;
     let diff_start = ctrl_start
         .checked_add(ctrl_len)
-        .context("Dépassement d'offset ctrl_len")?;
+        .context("ctrl_len offset overflow")?;
     let extra_start = diff_start
         .checked_add(diff_len)
-        .context("Dépassement d'offset diff_len")?;
+        .context("diff_len offset overflow")?;
 
     if extra_start > patch.len() {
         bail!(
-            "Patch BSDIFF40 tronqué : blocs ({extra_start} octets) dépassent la taille du fichier ({})",
-            patch.len()
+            "{}",
+            crate::i18n::msg()
+                .bsdiff_blocks_overflow
+                .replace("{extra_start}", &extra_start.to_string())
+                .replace("{file_len}", &patch.len().to_string())
         );
     }
 
@@ -173,27 +189,33 @@ pub fn apply_bsdiff40(old: &[u8], patch: &[u8]) -> Result<Vec<u8>> {
         let mut ctrl_raw = [0u8; 24];
         ctrl_stream
             .read_exact(&mut ctrl_raw)
-            .context("Lecture impossible du bloc de contrôle BSDIFF40")?;
+            .with_context(|| crate::i18n::msg().bsdiff_ctrl_read_fail.clone())?;
 
         let add_len = decode_offtin(&ctrl_raw[0..8])?;
         let copy_len = decode_offtin(&ctrl_raw[8..16])?;
         let seek_off = decode_offtin(&ctrl_raw[16..24])?;
 
         if add_len < 0 || copy_len < 0 {
-            bail!("Tuple de contrôle BSDIFF40 invalide (add={add_len}, copy={copy_len})");
+            bail!(
+                "{}",
+                crate::i18n::msg()
+                    .bsdiff_bad_ctrl_tuple
+                    .replace("{add}", &add_len.to_string())
+                    .replace("{copy}", &copy_len.to_string())
+            );
         }
 
-        let add_len = usize::try_from(add_len).context("add_len dépasse usize")?;
-        let copy_len = usize::try_from(copy_len).context("copy_len dépasse usize")?;
+        let add_len = usize::try_from(add_len).context("add_len exceeds usize")?;
+        let copy_len = usize::try_from(copy_len).context("copy_len exceeds usize")?;
 
-        // 1. Bloc diff (addition octet à octet mod 256 avec `old`)
+        // 1. Diff block (byte-wise addition mod 256 with `old`)
         let add_end = new_pos
             .checked_add(add_len)
             .filter(|&end| end <= new_size)
             .context("Bloc diff BSDIFF40 hors limites")?;
         diff_stream
             .read_exact(&mut new_buf[new_pos..add_end])
-            .context("Lecture impossible du bloc diff BSDIFF40")?;
+            .with_context(|| crate::i18n::msg().bsdiff_diff_read_fail.clone())?;
 
         let old_len_i64 = i64::try_from(old.len()).unwrap_or(i64::MAX);
         for i in 0..add_len {
@@ -206,14 +228,14 @@ pub fn apply_bsdiff40(old: &[u8], patch: &[u8]) -> Result<Vec<u8>> {
         new_pos = add_end;
         old_pos += add_len as i64;
 
-        // 2. Bloc extra (copie directe)
+        // 2. Extra block (direct copy)
         let copy_end = new_pos
             .checked_add(copy_len)
             .filter(|&end| end <= new_size)
             .context("Bloc extra BSDIFF40 hors limites")?;
         extra_stream
             .read_exact(&mut new_buf[new_pos..copy_end])
-            .context("Lecture impossible du bloc extra BSDIFF40")?;
+            .with_context(|| crate::i18n::msg().bsdiff_extra_read_fail.clone())?;
 
         new_pos = copy_end;
         old_pos += seek_off;
@@ -222,7 +244,7 @@ pub fn apply_bsdiff40(old: &[u8], patch: &[u8]) -> Result<Vec<u8>> {
     Ok(new_buf)
 }
 
-/// Décode un entier signé 64 bits au format `offtin` de `bsdiff` (little-endian signe-magnitude).
+/// Decodes a 64-bit signed integer in `bsdiff`'s `offtin` format (little-endian sign-magnitude).
 fn decode_offtin(bytes: &[u8]) -> Result<i64> {
     if bytes.len() != 8 {
         bail!("offtin attend exactement 8 octets");
@@ -270,7 +292,7 @@ mod tests {
 
     #[test]
     fn real_hex_files_update_cleanly_to_v01_19_02_when_present_locally() {
-        // Test d'intégration local si le dossier ../hex du développeur est présent
+        // Local integration test, run if the developer's ../hex folder is present
         let cases = [
             ("../hex/FirmwareBoardA-V01_17_77.hex", "011777"),
             ("../hex/FirmwareBoardA-V01;18;10.hex", "011810"),
@@ -307,7 +329,7 @@ mod tests {
         let out = apply_bsdiff40(b"ABCD", &MINI_PATCH).expect("valid BSDIFF40 patch must decode");
         assert_eq!(out, b"BDBDXYZ");
 
-        // Rejets structurels
+        // Structural rejections
         assert!(apply_bsdiff40(b"ABCD", &MINI_PATCH[..16]).is_err());
 
         let mut bad_magic = MINI_PATCH;

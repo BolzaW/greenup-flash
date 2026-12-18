@@ -26,9 +26,9 @@ use crate::wizard;
 
 pub const DEFAULT_BACKUPS_DIR: &str = "backups";
 
-/// Temporisations du cycle d'armement bootloader et de reconnexion post-flash.
+/// Timings for the bootloader arming cycle and post-flash reconnection.
 ///
-/// Les valeurs par défaut correspondent au matériel ATmega2560 réel (watchdog 8 s + marge 5 V).
+/// Default values match real ATmega2560 hardware (8 s watchdog + 5 V margin).
 #[derive(Debug, Clone, Copy)]
 pub struct TimingConfig {
     pub bootloader_boot_wait: Duration,
@@ -55,7 +55,7 @@ impl Default for TimingConfig {
 }
 
 impl TimingConfig {
-    /// Profil accéléré déterministe pour les suites de tests automatisés.
+    /// Deterministic accelerated profile for automated test suites.
     pub fn fast_for_tests() -> Self {
         Self {
             bootloader_boot_wait: Duration::from_millis(120),
@@ -424,7 +424,7 @@ pub fn run_install_custom_with_config(
     i18n::set_lang(lang);
     let m = i18n::msg();
 
-    // Étape 1/6 — Info & pré-checks
+    // Step 1/6 — Info & pre-checks
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
     let target_port = resolve_target_port(requested_port)?;
 
@@ -489,7 +489,7 @@ pub fn run_install_custom_with_config(
     let identity = info.to_auth_identity()?;
     let auth_code = compute_update_auth(&identity)?;
 
-    // Étape 2/6 — Bootloader & lecture Flash (sauvegarde + reçu .meta.json)
+    // Step 2/6 — Bootloader & Flash read (backup + .meta.json receipt)
     println!("{}", m.ic_step2_arm);
     arm_and_prepare_bootloader(session, &auth_code, timing)?;
 
@@ -523,7 +523,7 @@ pub fn run_install_custom_with_config(
             .replace("{meta}", &meta_path.display().to_string())
     );
 
-    // Étape 3/6 — Mise à jour intermédiaire bsdiff vers V01.19.02 si nécessaire
+    // Step 3/6 — Intermediate bsdiff update to V01.19.02 if needed
     let base_bytes = if let Some(updater) = OfficialUpdatePatch::find_matching_source(&bytes) {
         println!(
             "{}",
@@ -544,7 +544,7 @@ pub fn run_install_custom_with_config(
         bytes
     };
 
-    // Étape 4/6 — Application du patch custom en mémoire + double vérification SHA-256
+    // Step 4/6 — Apply the custom patch in memory + double SHA-256 verification
     println!("{}", m.ic_step4_patching);
     let manifest = find_manifest_or_err(manifests, &base_bytes)?;
     println!(
@@ -577,7 +577,7 @@ pub fn run_install_custom_with_config(
             .replace("{path}", &temp_hex_path.display().to_string())
     })?;
 
-    // Confirmation ultime juste avant la phase d'écriture Flash (les étapes 1 à 4 sont 100 % en lecture/mémoire)
+    // Final confirmation right before the Flash write phase (steps 1 to 4 are 100% read-only/in-memory)
     if timing.interactive_confirm && std::io::stdin().is_terminal() {
         let msg = Messages::load(lang);
         println!();
@@ -603,7 +603,7 @@ pub fn run_install_custom_with_config(
         println!();
     }
 
-    // Étape 5/6 — Info post-reboot, armement bootloader & écriture Flash via avrdude
+    // Step 5/6 — Post-reboot info, bootloader arming & Flash write via avrdude
     let write_result = (|| -> Result<()> {
         println!("{}", m.ic_step5_wait);
         let (session, pre_write_info) = wait_and_probe_with_spinner(&target_port, timing)?;
@@ -619,7 +619,7 @@ pub fn run_install_custom_with_config(
     let _ = std::fs::remove_file(&temp_hex_path);
     write_result?;
 
-    // Étape 6/6 — Validation post-flash
+    // Step 6/6 — Post-flash validation
     println!("{}", m.ic_step6_wait);
     let (post_session, post_info) = wait_and_probe_with_spinner(&target_port, timing)?;
     drop(post_session);
@@ -936,8 +936,8 @@ fn wait_and_probe_with_spinner(
     })
 }
 
-/// Arme le bootloader (`UpdateCodeOK` + `0x1B`), attend la fenêtre watchdog,
-/// envoie `0x00` + temporisation pour synchroniser le bootloader STK500v2, puis libère le port série.
+/// Arms the bootloader (`UpdateCodeOK` + `0x1B`), waits for the watchdog window,
+/// sends `0x00` + a delay to synchronize the STK500v2 bootloader, then releases the serial port.
 fn arm_and_prepare_bootloader(
     mut session: SerialSession,
     auth_code: &str,

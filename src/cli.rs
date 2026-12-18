@@ -4,22 +4,22 @@ use clap::{Parser, Subcommand};
 
 use crate::i18n::Lang;
 
-/// Sauvegarde, patch en mémoire et flash sécurisé des bornes Legrand Green'up Premium (ATmega2560).
+/// Backup, in-memory patching and secure flashing for Legrand Green'up Premium chargers (ATmega2560).
 ///
-/// Lancé sans sous-commande dans un terminal interactif, démarre l'assistant guidé à choix multiples.
+/// When run without a subcommand in an interactive terminal, starts the guided multiple-choice wizard.
 #[derive(Debug, Parser)]
 #[command(
     name = "greenup-flash",
     version,
-    about = "Sauvegarde, patch différentiel sans binaire propriétaire et flash sécurisé pour bornes Green'up Premium",
+    about = "Backup, differential patching without proprietary binaries, and secure flashing for Green'up Premium chargers",
     propagate_version = true
 )]
 pub struct Cli {
-    /// Langue de l'interface interactive (fr ou en). Détectée automatiquement si omise.
+    /// Language of the interactive interface (fr or en). Auto-detected if omitted.
     #[arg(long, value_enum, global = true)]
     pub lang: Option<Lang>,
 
-    /// Active le menu de diagnostic bootloader STK500v2 dans l'assistant interactif
+    /// Enables the STK500v2 bootloader diagnostic menu in the interactive wizard
     #[arg(long, global = true)]
     pub debug: bool,
 
@@ -29,100 +29,100 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Commands {
-    /// Détecte la borne, lit ses versions/états et vérifie si un patch compatible est embarqué
+    /// Detects the charger, reads its versions/states and checks whether a compatible patch is embedded
     Info {
-        /// Port série de la borne (ex: COM3, /dev/ttyACM0). Auto-détecté si omis.
+        /// Serial port of the charger (e.g. COM3, /dev/ttyACM0). Auto-detected if omitted.
         #[arg(short, long)]
         port: Option<String>,
     },
 
-    /// Passe en bootloader et sauvegarde la Flash actuelle via avrdude dans ./backups/
+    /// Enters the bootloader and backs up the current Flash via avrdude into ./backups/
     Backup {
-        /// Port série de la borne (ex: COM3, /dev/ttyACM0). Auto-détecté si omis.
+        /// Serial port of the charger (e.g. COM3, /dev/ttyACM0). Auto-detected if omitted.
         #[arg(short, long)]
         port: Option<String>,
 
-        /// Chemin de sortie explicite pour le fichier .hex sauvegardé
+        /// Explicit output path for the saved .hex file
         #[arg(short, long)]
         out: Option<PathBuf>,
 
-        /// Chemin explicite vers l'exécutable avrdude
+        /// Explicit path to the avrdude executable
         #[arg(long)]
         avrdude_path: Option<PathBuf>,
     },
 
-    /// Pipeline complet : info -> bootloader -> lecture -> update si nécessaire -> patch -> info -> bootloader -> flash
+    /// Full pipeline: info -> bootloader -> read -> update if needed -> patch -> info -> bootloader -> flash
     InstallCustom {
-        /// Port série de la borne (ex: COM3, /dev/ttyACM0). Auto-détecté si omis.
+        /// Serial port of the charger (e.g. COM3, /dev/ttyACM0). Auto-detected if omitted.
         #[arg(short, long)]
         port: Option<String>,
 
-        /// Chemin explicite vers l'exécutable avrdude
+        /// Explicit path to the avrdude executable
         #[arg(long)]
         avrdude_path: Option<PathBuf>,
     },
 
-    /// Flash un firmware Intel HEX autorisé (liste blanche ou backup .meta.json vérifié) sur la borne
+    /// Flashes an authorized Intel HEX firmware (whitelist or verified .meta.json backup) onto the charger
     Flash {
-        /// Chemin du fichier .hex autorisé à flasher
+        /// Path of the .hex file authorized for flashing
         firmware_hex: PathBuf,
 
-        /// Port série de la borne (ex: COM3, /dev/ttyACM0). Auto-détecté si omis.
+        /// Serial port of the charger (e.g. COM3, /dev/ttyACM0). Auto-detected if omitted.
         #[arg(short, long)]
         port: Option<String>,
 
-        /// Chemin explicite vers l'exécutable avrdude
+        /// Explicit path to the avrdude executable
         #[arg(long)]
         avrdude_path: Option<PathBuf>,
 
-        /// [EXPERT CLI] Autorise le flash d'un binaire hors whitelist/sans .meta.json (après contrôles AVR/Legrand et confirmation explicite)
+        /// [EXPERT CLI] Allows flashing a binary outside the whitelist/without .meta.json (after AVR/Legrand checks and explicit confirmation)
         #[arg(long)]
         allow_unverified: bool,
     },
 
-    /// [URGENCE] Attrape le bootloader STK500v2 au démarrage à froid (disjoncteur OFF->ON) et flashe sans UpdateAuth
+    /// Catches the STK500v2 bootloader at cold boot (circuit breaker OFF->ON) and flashes without UpdateAuth
     Rescue {
-        /// Chemin du fichier .hex autorisé à flasher (officiel ou backup .meta.json)
+        /// Path of the .hex file authorized for flashing (official or .meta.json backup)
         firmware_hex: PathBuf,
 
-        /// Port série de la borne (ex: COM3, /dev/ttyUSB0). Auto-détecté si omis.
+        /// Serial port of the charger (e.g. COM3, /dev/ttyUSB0). Auto-detected if omitted.
         #[arg(short, long)]
         port: Option<String>,
 
-        /// Durée maximale d'attente du bootloader au démarrage, en secondes (défaut : 60)
+        /// Maximum time to wait for the bootloader at startup, in seconds (default: 60)
         #[arg(long, default_value_t = 60)]
         timeout: u64,
 
-        /// Chemin explicite vers l'exécutable avrdude
+        /// Explicit path to the avrdude executable
         #[arg(long)]
         avrdude_path: Option<PathBuf>,
 
-        /// [EXPERT CLI] Autorise le flash d'un binaire hors whitelist/sans .meta.json (après contrôles AVR/Legrand et confirmation explicite)
+        /// [EXPERT CLI] Allows flashing a binary outside the whitelist/without .meta.json (after AVR/Legrand checks and explicit confirmation)
         #[arg(long)]
         allow_unverified: bool,
     },
 
-    /// Applique en local un patch custom embarqué sur un fichier Intel HEX V01.19.02 sans borne connectée
+    /// Applies an embedded custom patch locally to a V01.19.02 Intel HEX file, with no charger connected
     Patch {
-        /// Fichier Intel HEX officiel V01.19.02 en entrée
+        /// Input official V01.19.02 Intel HEX file
         input_hex: PathBuf,
 
-        /// Fichier Intel HEX patché en sortie
+        /// Output patched Intel HEX file
         output_hex: PathBuf,
     },
 
-    /// Met à jour en local un fichier .hex officiel (V01.17.77 ou V01.18.10 -> V01.19.02) via bsdiff embarqué
+    /// Locally updates an official .hex file (V01.17.77 or V01.18.10 -> V01.19.02) using the embedded bsdiff
     Update {
-        /// Fichier Intel HEX officiel source (V01.17.77 ou V01.18.10) en entrée
+        /// Input official source Intel HEX file (V01.17.77 or V01.18.10)
         input_hex: PathBuf,
 
-        /// Fichier Intel HEX officiel V01.19.02 reconstruit en sortie
+        /// Output rebuilt official V01.19.02 Intel HEX file
         output_hex: PathBuf,
     },
 
-    /// Ouvre le menu de diagnostic bootloader STK500v2 (CMD_SIGN_ON, LEAVE_PROGMODE, DTR/RTS...)
+    /// Opens the STK500v2 bootloader diagnostic menu (CMD_SIGN_ON, LEAVE_PROGMODE, DTR/RTS...)
     DebugBootloader {
-        /// Port série de la borne (ex: /dev/ttyUSB0, COM3). Auto-détecté si omis.
+        /// Serial port of the charger (e.g. /dev/ttyUSB0, COM3). Auto-detected if omitted.
         #[arg(short, long)]
         port: Option<String>,
     },

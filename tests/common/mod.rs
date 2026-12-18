@@ -59,8 +59,8 @@ pub fn spawn_sim(
     }
 }
 
-/// Construit une paire `(source_bytes, target_bytes, PatchManifest)` 100 % synthétique
-/// sans aucun code propriétaire pour tester le pipeline complet `install-custom`.
+/// Builds a 100% synthetic `(source_bytes, target_bytes, PatchManifest)` pair
+/// with no proprietary code, to test the full `install-custom` pipeline.
 pub fn build_synthetic_patch_fixture() -> (Vec<u8>, Vec<u8>, PatchManifest) {
     let src_bytes = SimMemory::build_synthetic_app_image(82_000, "V01.19.02", 0xAA);
     let mut tgt_bytes = src_bytes.clone();

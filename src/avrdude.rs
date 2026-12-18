@@ -10,7 +10,7 @@ pub const STK500V2_PROGRAMMER: &str = "wiring";
 pub const BOOTLOADER_BAUD: u32 = 115_200;
 pub const MIN_AVRDUDE_VERSION: (u32, u32) = (6, 3);
 
-/// État de disponibilité et de compatibilité d'`avrdude` sur la machine.
+/// Availability and compatibility status of `avrdude` on this machine.
 #[derive(Debug, Clone)]
 pub enum AvrdudeStatus {
     Ready {
@@ -29,14 +29,14 @@ pub enum AvrdudeStatus {
     },
 }
 
-/// Exécuteur `avrdude` configuré pour l'ATmega2560 via bootloader STK500v2 (`wiring`).
+/// `avrdude` runner configured for the ATmega2560 via the STK500v2 bootloader (`wiring`).
 #[derive(Debug, Clone)]
 pub struct AvrdudeRunner {
     pub binary: PathBuf,
     pub config_path: Option<PathBuf>,
 }
 
-/// Inspecte la présence et la version d'`avrdude` sans bloquer (pour le bandeau d'accueil).
+/// Inspects the presence and version of `avrdude` without blocking (for the welcome banner).
 pub fn check_status(explicit_path: Option<&Path>) -> AvrdudeStatus {
     let binary = match resolve_avrdude_binary(explicit_path) {
         Ok(b) => b,
@@ -90,7 +90,7 @@ pub fn check_status(explicit_path: Option<&Path>) -> AvrdudeStatus {
     }
 }
 
-/// Extrait `(major, minor, raw_str)` depuis la sortie d'`avrdude -?`.
+/// Extracts `(major, minor, raw_str)` from the output of `avrdude -?`.
 pub fn parse_avrdude_version(output: &str) -> Option<(u32, u32, String)> {
     let lower = output.to_ascii_lowercase();
     let idx = lower.find("avrdude version ")?;
@@ -111,7 +111,7 @@ pub fn parse_avrdude_version(output: &str) -> Option<(u32, u32, String)> {
 }
 
 impl AvrdudeRunner {
-    /// Localise `avrdude`, vérifie qu'il est exécutable et contrôle la version minimale (`>= 6.3`).
+    /// Locates `avrdude`, checks that it is executable and verifies the minimum version (`>= 6.3`).
     pub fn locate_and_verify(explicit_path: Option<&Path>) -> Result<Self> {
         let binary = resolve_avrdude_binary(explicit_path)?;
         let config_path = find_adjacent_conf(&binary);
@@ -124,7 +124,7 @@ impl AvrdudeRunner {
         Ok(runner)
     }
 
-    /// Vérifie qu'`avrdude` répond et respecte la version minimale requise (`>= 6.3`).
+    /// Checks that `avrdude` responds and meets the minimum required version (`>= 6.3`).
     pub fn verify_available(&self) -> Result<()> {
         let msg = crate::i18n::msg();
         let min_ver = format!("{}.{}", MIN_AVRDUDE_VERSION.0, MIN_AVRDUDE_VERSION.1);
@@ -164,7 +164,7 @@ impl AvrdudeRunner {
         Ok(())
     }
 
-    /// Construit la liste d'arguments commune pour une opération Flash (`r` ou `w`).
+    /// Builds the common argument list for a Flash operation (`r` or `w`).
     pub fn build_flash_args(&self, port: &str, op: char, hex_path: &Path) -> Vec<OsString> {
         let mut args: Vec<OsString> = Vec::new();
         if let Some(conf) = &self.config_path {
@@ -190,7 +190,7 @@ impl AvrdudeRunner {
         args
     }
 
-    /// Lit l'intégralité de la mémoire Flash de l'ATmega2560 et l'enregistre en Intel HEX.
+    /// Reads the entire Flash memory of the ATmega2560 and saves it as Intel HEX.
     pub fn read_flash(&self, port: &str, output_hex: &Path) -> Result<()> {
         let m = crate::i18n::msg();
         if let Some(parent) = output_hex.parent()
@@ -234,7 +234,7 @@ impl AvrdudeRunner {
         Ok(())
     }
 
-    /// Écrit un fichier Intel HEX en Flash et vérifie la confirmation de relecture (`verified`).
+    /// Writes an Intel HEX file to Flash and checks the read-back confirmation (`verified`).
     pub fn write_flash(&self, port: &str, input_hex: &Path) -> Result<()> {
         let m = crate::i18n::msg();
         if !input_hex.is_file() {
@@ -270,13 +270,13 @@ impl AvrdudeRunner {
     }
 }
 
-/// Vérifie que la sortie d'`avrdude` contient bien la confirmation de relecture Flash.
+/// Checks that the `avrdude` output contains the Flash read-back confirmation.
 pub fn output_confirms_verification(stdout: &str, stderr: &str) -> bool {
     let combined = format!("{stdout}\n{stderr}").to_ascii_lowercase();
     combined.contains("verified")
 }
 
-/// Localise l'exécutable `avrdude` (chemin explicite, dossier courant de l'exécutable, ou `PATH`).
+/// Locates the `avrdude` executable (explicit path, the executable's current directory, or `PATH`).
 pub fn resolve_avrdude_binary(explicit_path: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = explicit_path {
         if path.is_file() {
@@ -308,7 +308,7 @@ pub fn resolve_avrdude_binary(explicit_path: Option<&Path>) -> Result<PathBuf> {
     Ok(PathBuf::from(bin_name))
 }
 
-/// Exécute un processus en affichant stdout et stderr en temps réel tout en les capturant.
+/// Runs a process, displaying stdout and stderr in real time while capturing them.
 pub fn run_command_streaming(
     binary: &Path,
     args: &[OsString],
@@ -384,7 +384,7 @@ fn stream_filtered_stderr<W: Write>(chunk: &[u8], pending: &mut Vec<u8>, writer:
             continue;
         }
 
-        // Pas encore de '\n' : on ne retient les octets que s'ils peuvent former "avrdude error:..."
+        // No '\n' yet: only retain the bytes if they can form "avrdude error:..."
         let could_be_filtered = if pending.len() < FILTERED_PREFIX.len() {
             FILTERED_PREFIX.starts_with(pending)
         } else {
