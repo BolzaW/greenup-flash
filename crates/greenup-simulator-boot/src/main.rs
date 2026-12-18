@@ -11,58 +11,58 @@ use greenup_simulator_boot::worker::SimBoardWorker;
 #[derive(Debug, Parser)]
 #[command(
     name = "greenup-simulator-boot",
-    about = "Simulateur ATmega2560 Bootloader (UART1 STK500v2 + UART0 BLE OTA) pour bornes Green'up Premium"
+    about = "ATmega2560 Bootloader simulator (UART1 STK500v2 + UART0 BLE OTA) for Green'up Premium charging stations"
 )]
 struct Cli {
-    /// Lien symbolique PTY pour UART1 (port USB maintenance utilise par greenup-flash / avrdude)
+    /// PTY symbolic link for UART1 (USB maintenance port used by greenup-flash / avrdude)
     #[arg(long, default_value = "/tmp/ttyUSB_sim_boot")]
     uart1: PathBuf,
 
-    /// Lien symbolique PTY optionnel pour UART0 (port BLE / OTA 260 octets)
+    /// Optional PTY symbolic link for UART0 (BLE / OTA 260-byte port)
     #[arg(long)]
     uart0: Option<PathBuf>,
 
-    /// Version logicielle initiale annoncee par le firmware applicatif
+    /// Initial software version reported by the application firmware
     #[arg(long, default_value = "V01.19.02")]
     sw_version: String,
 
-    /// Active le profil firmware custom (About: + UpdateAuth 5 chiffres)
+    /// Enables the custom firmware profile (About: + 5-digit UpdateAuth)
     #[arg(long)]
     custom_fw: bool,
 
-    /// Fichier .hex applicatif optionnel a precharger en Flash (0x00000)
+    /// Optional application .hex file to preload into Flash (0x00000)
     #[arg(long)]
     app_hex: Option<PathBuf>,
 
-    /// Fichier .hex bootloader optionnel a precharger en Flash (0x3E000)
+    /// Optional bootloader .hex file to preload into Flash (0x3E000)
     #[arg(long)]
     bootloader_hex: Option<PathBuf>,
 
-    /// Numero de serie borne (6 caracteres)
+    /// Charging station serial number (6 characters)
     #[arg(long, default_value = "123456")]
     serial_number: String,
 
-    /// Reference commerciale (6 caracteres)
+    /// Commercial reference (6 characters)
     #[arg(long, default_value = "058001")]
     reference: String,
 
-    /// Version materielle
+    /// Hardware version
     #[arg(long, default_value = "V02.01.01")]
     hw_version: String,
 
-    /// Semaine/annee de production (ex: 12W23)
+    /// Production week/year (e.g. 12W23)
     #[arg(long, default_value = "12W23")]
     week_year: String,
 
-    /// Utilise les delais acceleres (WDT 60 ms au lieu de 8,2 s)
+    /// Uses accelerated delays (WDT 60 ms instead of 8.2 s)
     #[arg(long)]
     fast: bool,
 
-    /// Demarre directement dans la fenetre bootloader
+    /// Starts directly in the bootloader window
     #[arg(long)]
     start_in_bootloader: bool,
 
-    /// Affiche les octets RX/TX et les transitions en direct
+    /// Prints RX/TX bytes and transitions live
     #[arg(long, short)]
     verbose: bool,
 }
@@ -124,12 +124,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         SimBoardWorker::spawn_with_board(pty1, pty0, Arc::new(Mutex::new(board)), cli.verbose)?;
 
     println!("==============================================================");
-    println!("  greenup-simulator-boot actif");
+    println!("  greenup-simulator-boot active");
     println!("  UART1 (USB/avrdude) : {}", worker.uart1_path().display());
     if let Some(u0) = worker.uart0_path() {
         println!("  UART0 (BLE/OTA)     : {}", u0.display());
     }
-    println!("  Tapez 'help' pour les commandes interactives.");
+    println!("  Type 'help' for interactive commands.");
     println!("==============================================================");
 
     let mut input = String::new();
@@ -165,7 +165,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "state" => {
                 if let Some(ch) = parts.next().and_then(|s| s.chars().next()) {
                     worker.set_app_state(ch);
-                    println!("Etat applicatif -> State:{ch}");
+                    println!("Application state -> State:{ch}");
                 } else {
                     println!("Usage: state <A|B|C|E|...>");
                 }
@@ -173,52 +173,52 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "mains" => match parts.next() {
                 Some("on") => {
                     worker.set_mains_present(true);
-                    println!("Secteur 230V (PC7) = PRESENT");
+                    println!("230V mains (PC7) = PRESENT");
                 }
                 Some("off") => {
                     worker.set_mains_present(false);
-                    println!("Secteur 230V (PC7) = COUPE");
+                    println!("230V mains (PC7) = CUT");
                 }
                 _ => println!("Usage: mains <on|off>"),
             },
             "bootloader" => {
                 worker.force_enter_bootloader();
-                println!("Entree forcee en fenetre bootloader.");
+                println!("Forced entry into the bootloader window.");
             }
             "fault" => match parts.next() {
                 Some("auth") => {
                     worker.set_faults(|f| f.reject_update_auth = true);
-                    println!("Panne activee : rejet UpdateAuth");
+                    println!("Fault enabled: UpdateAuth rejected");
                 }
                 Some("esc") => {
                     worker.set_faults(|f| f.ignore_esc_reboot = true);
-                    println!("Panne activee : ignore 0x1B");
+                    println!("Fault enabled: ignore 0x1B");
                 }
                 Some("silent") => {
                     worker.set_faults(|f| f.bootloader_silent = true);
-                    println!("Panne activee : bootloader muet");
+                    println!("Fault enabled: bootloader silent");
                 }
                 Some("corrupt") => {
                     worker.set_faults(|f| f.corrupt_flash_write = true);
-                    println!("Panne activee : corruption Flash page 0");
+                    println!("Fault enabled: Flash page 0 corruption");
                 }
                 Some("ota-timeout") => {
                     worker.set_faults(|f| f.force_ota_timeout = true);
-                    println!("Panne activee : timeout OTA UART0");
+                    println!("Fault enabled: UART0 OTA timeout");
                 }
                 Some("clear") => {
                     worker.set_faults(|f| *f = Default::default());
-                    println!("Toutes les pannes effacees.");
+                    println!("All faults cleared.");
                 }
                 _ => println!("Usage: fault <auth|esc|silent|corrupt|ota-timeout|clear>"),
             },
             "help" => {
                 println!(
-                    "Commandes : status | state <A..Z> | mains <on|off> | bootloader | fault <auth|esc|silent|corrupt|ota-timeout|clear> | quit"
+                    "Commands: status | state <A..Z> | mains <on|off> | bootloader | fault <auth|esc|silent|corrupt|ota-timeout|clear> | quit"
                 );
             }
             "quit" | "exit" => break,
-            other => println!("Commande inconnue: '{other}' (tapez 'help')"),
+            other => println!("Unknown command: '{other}' (type 'help')"),
         }
     }
 

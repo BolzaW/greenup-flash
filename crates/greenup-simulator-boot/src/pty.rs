@@ -5,12 +5,12 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
 
-/// Paire PTY POSIX adaptée aux outils vérifiant l'exclusivité du port (`/proc/<pid>/fd`).
+/// POSIX PTY pair suited to tools that check port exclusivity (`/proc/<pid>/fd`).
 ///
-/// Contrairement à un simulateur classique qui garde le descripteur esclave ouvert,
-/// `PtyPair` configure le terminal en mode raw puis **ferme immédiatement `slave`**
-/// tout en conservant `master` ouvert : le nœud `/dev/pts/N` reste accessible pour
-/// `greenup-flash` et `avrdude`, sans apparaître comme détenu par le processus simulateur.
+/// Unlike a conventional simulator that keeps the slave descriptor open,
+/// `PtyPair` puts the terminal in raw mode and then **immediately closes `slave`**
+/// while keeping `master` open: the `/dev/pts/N` node remains accessible to
+/// `greenup-flash` and `avrdude`, without appearing as held by the simulator process.
 #[cfg(unix)]
 pub struct PtyPair {
     pub master: OwnedFd,
@@ -69,7 +69,7 @@ impl PtyPair {
             }
         };
 
-        // Passage en mode raw (aucun echo, aucune traduction \r/\n) avant fermeture de `slave`
+        // Switch to raw mode (no echo, no \r/\n translation) before closing `slave`
         unsafe {
             let mut termios: libc::termios = std::mem::zeroed();
             if libc::tcgetattr(master.as_raw_fd(), &mut termios) == 0 {
@@ -82,7 +82,7 @@ impl PtyPair {
             }
         }
 
-        // Fermeture volontaire de `slave` pour ne pas déclencher `ensure_port_not_in_use()`
+        // Deliberately close `slave` so as not to trigger `ensure_port_not_in_use()`
         drop(slave);
 
         let mut symlink_path = None;
@@ -105,7 +105,7 @@ impl PtyPair {
         Self::new(None)
     }
 
-    /// Retourne le chemin public du port (lien symbolique si configuré, sinon `/dev/pts/N`).
+    /// Returns the public path of the port (symbolic link if configured, otherwise `/dev/pts/N`).
     pub fn client_path(&self) -> &Path {
         self.symlink_path.as_deref().unwrap_or(&self.slave_path)
     }
@@ -154,7 +154,7 @@ mod tests {
         let pty = PtyPair::new_anonymous().expect("openpty must succeed");
         let path = pty.slave_path.clone();
 
-        // Verifie qu'aucun FD du processus courant ne pointe sur slave_path
+        // Verify that no FD of the current process points to slave_path
         let fds = fs::read_dir("/proc/self/fd").unwrap();
         for fd in fds.flatten() {
             if let Ok(target) = fs::read_link(fd.path()) {
@@ -176,7 +176,7 @@ mod tests {
         assert_eq!(&buf[..n], b"ping\r");
         drop(s1);
 
-        // Session 2 (simule le relais SerialSession -> avrdude)
+        // Session 2 (simulates the SerialSession -> avrdude handover)
         let mut s2 = serialport::new(path.to_str().unwrap(), 115_200)
             .timeout(Duration::from_millis(200))
             .open()

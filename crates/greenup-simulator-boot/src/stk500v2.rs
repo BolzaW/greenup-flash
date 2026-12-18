@@ -40,14 +40,14 @@ pub const STREAM_STATUS_EOF: u8 = 0xFF;
 
 pub const STREAM_PACKET_SIZE: usize = 260;
 
-/// Port série matériel du bootloader ATmega2560 (`UART0` = BLE / OTA, `UART1` = USB maintenance).
+/// Hardware serial port of the ATmega2560 bootloader (`UART0` = BLE / OTA, `UART1` = USB maintenance).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootPort {
     Uart0,
     Uart1,
 }
 
-/// État simulé des voyants de façade 74HC595 pilotés par le bootloader.
+/// Simulated state of the 74HC595 front-panel LEDs driven by the bootloader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct BootLeds {
     pub red: bool,
@@ -55,14 +55,14 @@ pub struct BootLeds {
     pub green: bool,
 }
 
-/// Réponse d'un port série particulier émise par le moteur bootloader.
+/// Response for a particular serial port emitted by the bootloader engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortBytes {
     pub port: BootPort,
     pub bytes: Vec<u8>,
 }
 
-/// Effet d'un pas d'exécution du moteur bootloader (octets à émettre + transitions d'état).
+/// Effect of one execution step of the bootloader engine (bytes to emit + state transitions).
 #[derive(Debug, Clone, Default)]
 pub struct BootStepOutcome {
     pub tx: Vec<PortBytes>,
@@ -106,9 +106,9 @@ impl OtaStreamState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum BootPhase {
-    /// Fenêtre initiale de scrutation parallèle UART0 / UART1 (~5 s).
+    /// Initial parallel polling window on UART0 / UART1 (~5 s).
     Arbitration { elapsed: Duration },
-    /// Automate STK500v2 verrouillé sur le port actif.
+    /// STK500v2 state machine locked on the active port.
     Stk500v2 {
         port: BootPort,
         first_uart0_byte: bool,
@@ -120,22 +120,22 @@ enum BootPhase {
         msg_buf: Vec<u8>,
         idle_elapsed: Duration,
     },
-    /// Mode streaming propriétaire Legrand sur UART0 (paquets bruts de 260 octets).
+    /// Legrand proprietary streaming mode on UART0 (raw 260-byte packets).
     Uart0OtaStream,
-    /// Attente du retour secteur 230 V (`PC7 == 1`) après effacement d'urgence sur coupure secteur.
+    /// Waiting for the 230 V mains to return (`PC7 == 1`) after an emergency erase on mains loss.
     WaitingMainsRestore,
-    /// Bootloader terminé : prêt à sauter vers `0x0000`.
+    /// Bootloader finished: ready to jump to `0x0000`.
     Exited,
 }
 
-/// Délais internes du bootloader configurables (réels vs accélérés).
+/// Configurable internal bootloader delays (real vs accelerated).
 #[derive(Debug, Clone, Copy)]
 pub struct BootTiming {
-    /// Fenêtre d'attente de trafic UART0/UART1 au boot (`5001 ms` dans `bootloader.c`).
+    /// Window waiting for UART0/UART1 traffic at boot (`5001 ms` in `bootloader.c`).
     pub boot_window: Duration,
-    /// Délai d'inactivité mid-trame avant émission de la balise `0xC9` sur `UART0`.
+    /// Mid-frame inactivity delay before emitting the `0xC9` beacon on `UART0`.
     pub uart0_beacon_idle: Duration,
-    /// Délai d'expiration de réception d'un bloc 260 octets en streaming OTA `UART0`.
+    /// Receive timeout for a 260-byte block in `UART0` OTA streaming.
     pub uart0_ota_rx_timeout: Duration,
 }
 
@@ -157,7 +157,7 @@ impl BootTiming {
     }
 }
 
-/// Représentation fidèle de `bootloader/src/bootloader.c` (`0x3E000..0x3EFDB`).
+/// Faithful representation of `bootloader/src/bootloader.c` (`0x3E000..0x3EFDB`).
 #[derive(Debug, Clone)]
 pub struct BootloaderEngine {
     phase: BootPhase,
@@ -210,7 +210,7 @@ impl BootloaderEngine {
         self.leds
     }
 
-    /// Met à jour l'état du signal secteur `PC7` (`MAINS_IS_PRESENT()`).
+    /// Updates the state of the `PC7` mains signal (`MAINS_IS_PRESENT()`).
     pub fn set_mains_present(&mut self, present: bool, mem: &mut SimMemory) -> BootStepOutcome {
         let mut out = BootStepOutcome {
             leds: self.leds,
@@ -219,7 +219,7 @@ impl BootloaderEngine {
         self.mains_present = present;
 
         if !present && matches!(self.phase, BootPhase::Uart0OtaStream) {
-            // Coupure secteur détectée pendant le streaming OTA : effacement complet immédiat
+            // Mains loss detected during OTA streaming: immediate full erase
             mem.erase_application_flash();
             let ack = build_stream_ack(self.ota_state.expected_page, STREAM_STATUS_MAINS_LOST);
             out.tx.push(PortBytes {
@@ -247,7 +247,7 @@ impl BootloaderEngine {
         out
     }
 
-    /// Fait avancer l'horloge du bootloader (fenêtre d'arbitrage 5 s, balise `0xC9`, timeout OTA).
+    /// Advances the bootloader clock (5 s arbitration window, `0xC9` beacon, OTA timeout).
     pub fn tick(
         &mut self,
         dt: Duration,
@@ -280,7 +280,7 @@ impl BootloaderEngine {
                 if *parse_state != ParseState::Start && *parse_state != ParseState::GetData {
                     *idle_elapsed += dt;
                     if *idle_elapsed >= self.timing.uart0_beacon_idle {
-                        // Balise propriétaire 0xC9 : 1B 01 00 01 0E C9 DC
+                        // Proprietary 0xC9 beacon: 1B 01 00 01 0E C9 DC
                         out.tx.push(PortBytes {
                             port: BootPort::Uart0,
                             bytes: vec![
@@ -337,7 +337,7 @@ impl BootloaderEngine {
         out
     }
 
-    /// Injecte un flux d'octets reçus sur `port` (`UART0` ou `UART1`).
+    /// Injects a stream of received bytes on `port` (`UART0` or `UART1`).
     pub fn feed_bytes(
         &mut self,
         port: BootPort,
@@ -381,7 +381,7 @@ impl BootloaderEngine {
             ..Default::default()
         };
 
-        // 1. Verrouillage du premier port actif pendant la fenêtre d'arbitrage
+        // 1. Lock onto the first active port during the arbitration window
         if matches!(self.phase, BootPhase::Arbitration { .. }) {
             self.leds = match port {
                 BootPort::Uart0 => BootLeds {
@@ -409,7 +409,7 @@ impl BootloaderEngine {
             out.leds = self.leds;
         }
 
-        // Ignorer tout trafic sur le port non verrouillé
+        // Ignore any traffic on the unlocked port
         if self.active_port() != Some(port) {
             return out;
         }
@@ -418,7 +418,7 @@ impl BootloaderEngine {
             return self.feed_ota_stream_byte(b, mem, faults);
         }
 
-        // 2. Automate STK500v2
+        // 2. STK500v2 state machine
         let mut frame_to_exec: Option<(BootPort, u8, Vec<u8>, bool)> = None;
         if let BootPhase::Stk500v2 {
             port: active_port,
@@ -451,7 +451,7 @@ impl BootloaderEngine {
                             *parse_state = ParseState::GetSeqNum;
                         } else if *active_port == BootPort::Uart0 {
                             if b != 0x01 && *first_uart0_byte {
-                                // Sortie rapide anti-blocage sur UART0 : attend 1 octet puis quitte
+                                // Fast anti-lockup exit on UART0: waits for 1 byte then leaves
                                 *awaiting_fast_exit_byte = true;
                             } else {
                                 out.tx.push(PortBytes {
@@ -564,7 +564,7 @@ impl BootloaderEngine {
                     msg_buf.get(3).copied().unwrap_or(0),
                     msg_buf.get(4).copied().unwrap_or(0),
                 ]);
-                // Overflow 32 bits intentionnel (elimine le bit 31 positionne par avrdude > 128 Ko)
+                // Intentional 32-bit overflow (drops bit 31 set by avrdude for > 128 KB)
                 self.address = word_addr.wrapping_shl(1) & 0x0003_FFFF;
                 reply_body = vec![CMD_LOAD_ADDRESS, STATUS_CMD_OK];
             }
@@ -584,7 +584,7 @@ impl BootloaderEngine {
                         ],
                     });
                 }
-                // Quirk fidele sur UART1 : echo msg_buf[..msg_len] tel quel (ex: status=0x01 -> "unknown status 0x01")
+                // Faithful quirk on UART1: echoes msg_buf[..msg_len] as is (e.g. status=0x01 -> "unknown status 0x01")
                 if forced_leave {
                     send_stk_reply = false;
                 }
@@ -598,10 +598,10 @@ impl BootloaderEngine {
             CMD_PROGRAM_FLASH_ISP | CMD_PROGRAM_EEPROM_ISP => {
                 if port == BootPort::Uart0 {
                     if cmd != CMD_PROGRAM_FLASH_ISP {
-                        // Ecriture EEPROM ignoree sur UART0
+                        // EEPROM write ignored on UART0
                         reply_body = msg_buf;
                     } else {
-                        // Mode streaming OTA proprietaire Legrand sur UART0
+                        // Legrand proprietary OTA streaming mode on UART0
                         mem.erase_application_flash();
                         out.tx.push(PortBytes {
                             port: BootPort::Uart0,
@@ -621,7 +621,7 @@ impl BootloaderEngine {
                         return;
                     }
                 } else {
-                    // Mode STK500v2 standard sur UART1
+                    // Standard STK500v2 mode on UART1
                     let num_bytes = u16::from_be_bytes([
                         msg_buf.get(1).copied().unwrap_or(0),
                         msg_buf.get(2).copied().unwrap_or(0),
@@ -789,15 +789,15 @@ impl BootloaderEngine {
             return out;
         }
 
-        // Un bloc de 260 octets vient d'etre recu
+        // A 260-byte block has just been received
         let pkt = std::mem::take(&mut self.ota_state.pkt_buf);
         self.ota_state.last_token_was_eof = pkt[259] == TOKEN;
         if !self.ota_state.last_token_was_eof {
-            // Reboucle comme `while (msg_buf[259] != TOKEN)`
+            // Loops back like `while (msg_buf[259] != TOKEN)`
             return out;
         }
 
-        // 1. Fin de fichier (256 octets 0xFF consecutifs detectes)
+        // 1. End of file (256 consecutive 0xFF bytes detected)
         if self.ota_state.ff_tracker == 0 {
             let ack = build_stream_ack(self.ota_state.expected_page, STREAM_STATUS_EOF);
             out.tx.push(PortBytes {
@@ -824,7 +824,7 @@ impl BootloaderEngine {
             return out;
         }
 
-        // 2. Verification du XOR sur les octets 0..258
+        // 2. XOR check over bytes 0..258
         let page_xor = pkt[..258].iter().fold(0u8, |acc, &x| acc ^ x);
         if pkt[258] != page_xor {
             let ack = build_stream_ack(self.ota_state.expected_page, STREAM_STATUS_BAD_XOR);
@@ -835,7 +835,7 @@ impl BootloaderEngine {
             return out;
         }
 
-        // 3. Verification du numero de sequence de page
+        // 3. Page sequence number check
         let rx_page = u16::from_be_bytes([pkt[0], pkt[1]]);
         if rx_page != self.ota_state.expected_page {
             let ack = build_stream_ack(self.ota_state.expected_page, STREAM_STATUS_BAD_SEQ);
@@ -846,7 +846,7 @@ impl BootloaderEngine {
             return out;
         }
 
-        // 4. Ecriture de la page de 256 octets en Flash (< 0x3C000)
+        // 4. Write the 256-byte page to Flash (< 0x3C000)
         if self.ota_state.stream_addr + FLASH_PAGE_BYTES <= APP_FLASH_LIMIT {
             let mut page_data = pkt[2..258].to_vec();
             if faults.corrupt_flash_write && self.ota_state.stream_addr == 0 {
@@ -866,7 +866,7 @@ impl BootloaderEngine {
     }
 }
 
-/// Construit une trame STK500v2 (AVR068) avec checksum XOR.
+/// Builds an STK500v2 frame (AVR068) with XOR checksum.
 pub fn build_stk500v2_frame(seq: u8, body: &[u8]) -> Vec<u8> {
     let len = body.len() as u16;
     let mut frame = Vec::with_capacity(6 + body.len());
@@ -881,8 +881,8 @@ pub fn build_stk500v2_frame(seq: u8, body: &[u8]) -> Vec<u8> {
     frame
 }
 
-/// Parse la première trame STK500v2 complète présente dans `raw`.
-/// Retourne `(seq, body, checksum_ok, consumed_len)`.
+/// Parses the first complete STK500v2 frame present in `raw`.
+/// Returns `(seq, body, checksum_ok, consumed_len)`.
 pub fn parse_stk500v2_frame(raw: &[u8]) -> Option<(u8, Vec<u8>, bool, usize)> {
     let start = raw.iter().position(|&b| b == MESSAGE_START)?;
     let slice = &raw[start..];
@@ -904,7 +904,7 @@ pub fn parse_stk500v2_frame(raw: &[u8]) -> Option<(u8, Vec<u8>, bool, usize)> {
     Some((seq, body, expected_cs == actual_cs, start + total))
 }
 
-/// Construit un paquet de page 260 octets pour le protocole OTA streaming UART0 Legrand.
+/// Builds a 260-byte page packet for the Legrand UART0 OTA streaming protocol.
 pub fn build_uart0_ota_packet(page_num: u16, page_data: &[u8; 256]) -> [u8; STREAM_PACKET_SIZE] {
     let mut pkt = [0u8; STREAM_PACKET_SIZE];
     pkt[0] = (page_num >> 8) as u8;
@@ -915,12 +915,12 @@ pub fn build_uart0_ota_packet(page_num: u16, page_data: &[u8; 256]) -> [u8; STRE
     pkt
 }
 
-/// Construit un paquet EOF de 260 octets (`256 × 0xFF`) pour le streaming OTA UART0.
+/// Builds a 260-byte EOF packet (`256 × 0xFF`) for UART0 OTA streaming.
 pub fn build_uart0_ota_eof_packet(page_num: u16) -> [u8; STREAM_PACKET_SIZE] {
     build_uart0_ota_packet(page_num, &[0xFFu8; 256])
 }
 
-/// Construit la réponse courte de 4 octets du streaming OTA UART0.
+/// Builds the short 4-byte response of UART0 OTA streaming.
 pub fn build_stream_ack(expected_page: u16, status: u8) -> Vec<u8> {
     let hi = (expected_page >> 8) as u8;
     let lo = (expected_page & 0xFF) as u8;
@@ -945,7 +945,7 @@ mod tests {
         let mut boot = BootloaderEngine::new(true, BootTiming::fast_for_tests());
         let faults = FaultConfig::default();
 
-        // Reveil par 0x00 puis SIGN_ON
+        // Wake-up with 0x00 then SIGN_ON
         let o = boot.feed_bytes(BootPort::Uart1, &[0x00], &mut mem, &faults);
         assert!(tx_for(&o, BootPort::Uart1).is_empty());
         assert_eq!(boot.active_port(), Some(BootPort::Uart1));
@@ -957,13 +957,13 @@ mod tests {
         assert!(ok);
         assert_eq!(body, b"\x01\x00\x08AVRISP_2");
 
-        // CHIP_ERASE renvoie STATUS_CMD_TOUT (0xC0)
+        // CHIP_ERASE returns STATUS_CMD_TOUT (0xC0)
         let erase = build_stk500v2_frame(2, &[CMD_CHIP_ERASE_ISP, 0, 0]);
         let o = boot.feed_bytes(BootPort::Uart1, &erase, &mut mem, &faults);
         let (_, body, _, _) = parse_stk500v2_frame(&tx_for(&o, BootPort::Uart1)).unwrap();
         assert_eq!(body, vec![CMD_CHIP_ERASE_ISP, STATUS_CMD_TOUT]);
 
-        // LOAD_ADDRESS avec bit 31 active (> 128 Ko) : adresse octet 0x20000 (adresse mot 0x10000)
+        // LOAD_ADDRESS with bit 31 set (> 128 KB): byte address 0x20000 (word address 0x10000)
         let word_addr: u32 = 0x8001_0000;
         let wb = word_addr.to_be_bytes();
         let load = build_stk500v2_frame(3, &[CMD_LOAD_ADDRESS, wb[0], wb[1], wb[2], wb[3]]);
@@ -971,7 +971,7 @@ mod tests {
         let (_, body, _, _) = parse_stk500v2_frame(&tx_for(&o, BootPort::Uart1)).unwrap();
         assert_eq!(body, vec![CMD_LOAD_ADDRESS, STATUS_CMD_OK]);
 
-        // PROGRAM_FLASH_ISP de 256 octets a 0x20000
+        // 256-byte PROGRAM_FLASH_ISP at 0x20000
         let mut prog = vec![CMD_PROGRAM_FLASH_ISP, 0x01, 0x00, 0, 0, 0, 0, 0, 0, 0];
         prog.extend((0u8..=255u8).collect::<Vec<u8>>());
         let prog_frame = build_stk500v2_frame(4, &prog);
@@ -979,7 +979,7 @@ mod tests {
         let (_, body, _, _) = parse_stk500v2_frame(&tx_for(&o, BootPort::Uart1)).unwrap();
         assert_eq!(body, vec![CMD_PROGRAM_FLASH_ISP, STATUS_CMD_OK]);
 
-        // Relecture a 0x20000
+        // Read-back at 0x20000
         let o = boot.feed_bytes(BootPort::Uart1, &load, &mut mem, &faults);
         assert!(!tx_for(&o, BootPort::Uart1).is_empty());
         let read_cmd = build_stk500v2_frame(5, &[CMD_READ_FLASH_ISP, 0x01, 0x00, 0x20]);
@@ -991,7 +991,7 @@ mod tests {
         assert_eq!(&body[2..258], (0u8..=255u8).collect::<Vec<u8>>().as_slice());
         assert_eq!(body[258], STATUS_CMD_OK);
 
-        // Quirk LEAVE_PROGMODE_ISP sur UART1 : echo msg_buf[1] = 0x01
+        // LEAVE_PROGMODE_ISP quirk on UART1: echo msg_buf[1] = 0x01
         let leave = build_stk500v2_frame(6, &[CMD_LEAVE_PROGMODE_ISP, 0x01, 0x01]);
         let o = boot.feed_bytes(BootPort::Uart1, &leave, &mut mem, &faults);
         assert!(o.exited_to_app);
@@ -1006,7 +1006,7 @@ mod tests {
         let faults = FaultConfig::default();
         let mut boot = BootloaderEngine::new(true, BootTiming::fast_for_tests());
 
-        // Verrouillage UART0 avec SIGN_ON
+        // UART0 lock with SIGN_ON
         let o = boot.feed_bytes(
             BootPort::Uart0,
             &build_stk500v2_frame(1, &[CMD_SIGN_ON]),
@@ -1017,7 +1017,7 @@ mod tests {
         assert!(boot.leds().white);
         assert!(!tx_for(&o, BootPort::Uart0).is_empty());
 
-        // Balise 0xC9 si trame incomplete (apres 0x1B seul)
+        // 0xC9 beacon on incomplete frame (after a lone 0x1B)
         let _ = boot.feed_bytes(BootPort::Uart0, &[MESSAGE_START], &mut mem, &faults);
         let o = boot.tick(Duration::from_millis(25), &mut mem, &faults);
         assert_eq!(
@@ -1025,7 +1025,7 @@ mod tests {
             vec![0x1B, 0x01, 0x00, 0x01, 0x0E, 0xC9, 0xDC]
         );
 
-        // Demarrage streaming OTA via CMD_PROGRAM_FLASH_ISP
+        // Start OTA streaming via CMD_PROGRAM_FLASH_ISP
         let o = boot.feed_bytes(
             BootPort::Uart0,
             &build_stk500v2_frame(2, &[CMD_PROGRAM_FLASH_ISP, 0, 0, 0]),
@@ -1038,37 +1038,37 @@ mod tests {
             vec![0x1B, 0x01, 0x00, 0x02, 0x0E, 0x13, 0x00, 0x05]
         );
 
-        // Page 0 avec mauvais XOR -> status 0x01
+        // Page 0 with wrong XOR -> status 0x01
         let mut bad_xor = build_uart0_ota_packet(0, &[0x42u8; 256]);
         bad_xor[258] ^= 0x01;
         let o = boot.feed_bytes(BootPort::Uart0, &bad_xor, &mut mem, &faults);
         assert_eq!(tx_for(&o, BootPort::Uart0), vec![0x00, 0x00, 0x01, 0x01]);
 
-        // Page 1 au lieu de 0 -> status 0x02
+        // Page 1 instead of 0 -> status 0x02
         let bad_seq = build_uart0_ota_packet(1, &[0x42u8; 256]);
         let o = boot.feed_bytes(BootPort::Uart0, &bad_seq, &mut mem, &faults);
         assert_eq!(tx_for(&o, BootPort::Uart0), vec![0x00, 0x00, 0x02, 0x02]);
 
-        // Page 0 valide -> status 0x00
+        // Valid page 0 -> status 0x00
         let page0 = build_uart0_ota_packet(0, &[0xA5u8; 256]);
         let o = boot.feed_bytes(BootPort::Uart0, &page0, &mut mem, &faults);
         assert_eq!(tx_for(&o, BootPort::Uart0), vec![0x00, 0x00, 0x00, 0x00]);
         assert_eq!(mem.read_flash(0, 4), vec![0xA5; 4]);
 
-        // Trame EOF (256 x 0xFF) -> status 0xFF, retour STK500v2
+        // EOF frame (256 x 0xFF) -> status 0xFF, back to STK500v2
         let eof = build_uart0_ota_eof_packet(1);
         let o = boot.feed_bytes(BootPort::Uart0, &eof, &mut mem, &faults);
         assert_eq!(tx_for(&o, BootPort::Uart0), vec![0x00, 0x01, 0xFF, 0xFE]);
         assert!(!boot.is_ota_streaming());
 
-        // LEAVE_PROGMODE_ISP sur UART0
+        // LEAVE_PROGMODE_ISP on UART0
         let leave = build_stk500v2_frame(3, &[CMD_LEAVE_PROGMODE_ISP, 0x01, 0x01]);
         let o = boot.feed_bytes(BootPort::Uart0, &leave, &mut mem, &faults);
         assert!(o.exited_to_app);
         let tx = tx_for(&o, BootPort::Uart0);
         assert!(tx.starts_with(&[0x1B, 0x03, 0x00, 0x01, 0x0E, 0x11, 0x00, 0x05 ^ 0x03]));
 
-        // Coupure secteur pendant streaming OTA -> effacement complet + attente retour secteur
+        // Mains loss during OTA streaming -> full erase + wait for mains to return
         let mut boot2 = BootloaderEngine::new(true, BootTiming::fast_for_tests());
         let _ = boot2.feed_bytes(
             BootPort::Uart0,
@@ -1094,7 +1094,7 @@ mod tests {
         let faults = FaultConfig::default();
         let mut boot = BootloaderEngine::new(true, BootTiming::fast_for_tests());
 
-        // Trafic ASCII aleatoire au reveil sur UART0 : attend 1 octet puis force sortie
+        // Random ASCII traffic at wake-up on UART0: waits for 1 byte then forces exit
         let o1 = boot.feed_bytes(BootPort::Uart0, b"A", &mut mem, &faults);
         assert!(!o1.exited_to_app);
         let o2 = boot.feed_bytes(BootPort::Uart0, b"B", &mut mem, &faults);

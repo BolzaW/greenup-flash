@@ -8,14 +8,14 @@ use crate::faults::FaultConfig;
 use crate::memory::SimMemory;
 use crate::stk500v2::{BootLeds, BootPort, BootTiming, BootloaderEngine};
 
-/// Profil temporel du simulateur (fidèle au matériel réel ou accéléré pour les tests).
+/// Timing profile of the simulator (faithful to real hardware or accelerated for tests).
 #[derive(Debug, Clone, Copy)]
 pub struct LifecycleTiming {
-    /// Durée du Watchdog `WDTO_8S` après `0x1B` sur `UART1` (~8,2 s réels sur ATmega2560 à 5 V).
+    /// Duration of the `WDTO_8S` Watchdog after `0x1B` on `UART1` (~8.2 s real on an ATmega2560 at 5 V).
     pub wdt_reboot_delay: Duration,
-    /// Délai de clignotement LEDs avant `asm("jmp 0x3C000")` sur `UART0` (~1,5 s réels).
+    /// LED blink delay before `asm("jmp 0x3C000")` on `UART0` (~1.5 s real).
     pub uart0_jmp_delay: Duration,
-    /// Délais internes du bootloader (`boot_window`, balise `0xC9`, timeout OTA).
+    /// Internal bootloader delays (`boot_window`, `0xC9` beacon, OTA timeout).
     pub boot: BootTiming,
 }
 
@@ -37,7 +37,7 @@ impl LifecycleTiming {
     }
 }
 
-/// Phase courante de l'ATmega2560 simulé.
+/// Current phase of the simulated ATmega2560.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoardPhaseKind {
     ApplicationRunning,
@@ -54,7 +54,7 @@ enum LifecycleState {
     Bootloader(BootloaderEngine),
 }
 
-/// Résultat d'un pas de simulation (`feed_bytes` ou `tick`).
+/// Result of a simulation step (`feed_bytes` or `tick`).
 #[derive(Debug, Clone, Default)]
 pub struct SimStepOutcome {
     pub uart0_tx: Vec<u8>,
@@ -63,7 +63,7 @@ pub struct SimStepOutcome {
     pub phase_changed_to: Option<BoardPhaseKind>,
 }
 
-/// Configuration de démarrage d'une carte simulée.
+/// Startup configuration of a simulated board.
 #[derive(Debug, Clone)]
 pub struct SimBoardConfig {
     pub identity: BoardIdentity,
@@ -89,7 +89,7 @@ impl Default for SimBoardConfig {
     }
 }
 
-/// Simulateur complet en mémoire de la carte ATmega2560 (Application + Watchdog + Bootloader UART0/UART1 + Flash).
+/// Complete in-memory simulator of the ATmega2560 board (Application + Watchdog + UART0/UART1 Bootloader + Flash).
 #[derive(Debug, Clone)]
 pub struct SimBoard {
     pub memory: SimMemory,
@@ -129,7 +129,7 @@ impl SimBoard {
         }
     }
 
-    /// Enregistre un firmware synthétique (ou local) dans le catalogue de reconnaissance post-flash.
+    /// Registers a synthetic (or local) firmware in the post-flash recognition catalog.
     pub fn register_firmware(&mut self, bytes: &[u8], profile: FirmwareProfile) {
         self.catalog.push(KnownFirmwareEntry {
             size: bytes.len(),
@@ -138,7 +138,7 @@ impl SimBoard {
         });
     }
 
-    /// Charge des octets applicatifs en Flash et met à jour le profil courant si en mode Application.
+    /// Loads application bytes into Flash and updates the current profile if in Application mode.
     pub fn load_app_image(&mut self, bytes: &[u8], profile: FirmwareProfile) -> Result<(), String> {
         self.memory.load_app_bytes(bytes)?;
         self.register_firmware(bytes, profile.clone());
@@ -227,7 +227,7 @@ impl SimBoard {
         out
     }
 
-    /// Force l'entrée immédiate en bootloader (équivalent d'un reset matériel ou saut `0x3C000`).
+    /// Forces immediate entry into the bootloader (equivalent to a hardware reset or a `0x3C000` jump).
     pub fn force_enter_bootloader(&mut self) {
         self.lifecycle =
             LifecycleState::Bootloader(BootloaderEngine::new(self.mains_present, self.timing.boot));
@@ -271,7 +271,7 @@ impl SimBoard {
                 }
             }
             LifecycleState::WatchdogCountdown { .. } | LifecycleState::Uart0JmpCountdown { .. } => {
-                // Silence radio pendant le compte à rebours du reboot
+                // Radio silence during the reboot countdown
             }
             LifecycleState::Bootloader(boot) => {
                 let b_out = boot.feed_bytes(port, bytes, &mut self.memory, &self.faults);
@@ -351,9 +351,9 @@ impl SimBoard {
         out
     }
 
-    /// Simule l'instruction `ijmp 0x0000` en fin de bootloader :
-    /// si la Flash applicative est vierge (`0xFFFF`), glisse de nouveau dans le bootloader `0x3E000` ;
-    /// sinon identifie le firmware présent en Flash et redémarre en `ApplicationRunning`.
+    /// Simulates the `ijmp 0x0000` instruction at the end of the bootloader:
+    /// if the application Flash is blank (`0xFFFF`), slides back into the `0x3E000` bootloader;
+    /// otherwise identifies the firmware present in Flash and restarts in `ApplicationRunning`.
     fn jump_to_0x0000(&mut self) -> BoardPhaseKind {
         if !self.memory.has_valid_reset_vector() {
             self.lifecycle = LifecycleState::Bootloader(BootloaderEngine::new(
@@ -416,16 +416,16 @@ mod tests {
         let o = board.feed_bytes(BootPort::Uart1, &[0x1B]);
         assert_eq!(o.phase_changed_to, Some(BoardPhaseKind::WatchdogCountdown));
 
-        // Silence pendant WDT
+        // Silence during WDT
         let o = board.feed_bytes(BootPort::Uart1, b"ping\r");
         assert!(o.uart1_tx.is_empty());
 
-        // Expiration WDT -> BootloaderActive
+        // WDT expiry -> BootloaderActive
         let o = board.tick(Duration::from_millis(70));
         assert_eq!(o.phase_changed_to, Some(BoardPhaseKind::BootloaderActive));
         assert!(o.leds.red);
 
-        // 2. Reveil 0x00 + SIGN_ON + ecriture de fw_new page par page + LEAVE_PROGMODE
+        // 2. Wake-up 0x00 + SIGN_ON + writing fw_new page by page + LEAVE_PROGMODE
         let _ = board.feed_bytes(BootPort::Uart1, &[0x00]);
         let o = board.feed_bytes(BootPort::Uart1, &build_stk500v2_frame(1, &[CMD_SIGN_ON]));
         assert!(!o.uart1_tx.is_empty());
@@ -452,7 +452,7 @@ mod tests {
         );
         assert_eq!(o.phase_changed_to, Some(BoardPhaseKind::ApplicationRunning));
 
-        // 3. Nouveau firmware actif : SoftwareVersion? et About? reflectent fw_new
+        // 3. New firmware active: SoftwareVersion? and About? reflect fw_new
         let _ = board.feed_bytes(BootPort::Uart1, b"RaspberryPiModeOK\r");
         let o = board.feed_bytes(BootPort::Uart1, b"SoftwareVersion?\rAbout?\r");
         let resp = String::from_utf8_lossy(&o.uart1_tx);
@@ -469,11 +469,11 @@ mod tests {
         let fw = SimMemory::build_synthetic_app_image(82_000, "V01.19.02", 0xAA);
         board.memory.load_app_bytes(&fw).unwrap();
 
-        // Aucun trafic pendant la fenetre de boot -> saut en Application
+        // No traffic during the boot window -> jump to Application
         let o = board.tick(Duration::from_millis(300));
         assert_eq!(o.phase_changed_to, Some(BoardPhaseKind::ApplicationRunning));
 
-        // Si Flash vierge (vecteur reset 0xFFFF), le saut en 0x0000 glisse a nouveau en bootloader
+        // If Flash is blank (reset vector 0xFFFF), the jump to 0x0000 slides back into the bootloader
         board.force_enter_bootloader();
         board.memory.erase_application_flash();
         let o = board.tick(Duration::from_millis(300));
