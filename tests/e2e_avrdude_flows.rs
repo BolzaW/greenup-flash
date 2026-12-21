@@ -63,13 +63,13 @@ mod avrdude_tests {
         assert_eq!(sim.worker.snapshot().bootloader_sha256, original_boot_sha);
 
         // 2. Replace the Flash with another image, then restore the backup (Level 2 .meta.json)
-        let other_fw = SimMemory::build_synthetic_app_image(82_000, "V00.11.91", 0xBB);
+        let other_fw = SimMemory::build_synthetic_app_image(82_000, "V00.11.92", 0xBB);
         sim.worker
             .load_app_image(
                 &other_fw,
                 FirmwareProfile {
-                    software_version: "V00.11.91".into(),
-                    about: Some("Custom FW V00.11.91".into()),
+                    software_version: "V00.11.92".into(),
+                    about: Some("Custom FW V00.11.92".into()),
                     is_custom: true,
                 },
             )
@@ -127,8 +127,8 @@ mod avrdude_tests {
         sim.worker.register_firmware(
             &tgt_bytes,
             FirmwareProfile {
-                software_version: "V00.11.91".into(),
-                about: Some("Custom FW patch V00.11.91 (based on official V01.19.02)".into()),
+                software_version: "V00.11.92".into(),
+                about: Some("Custom FW patch V00.11.92 (based on official V01.19.02)".into()),
                 is_custom: true,
             },
         );
@@ -147,7 +147,7 @@ mod avrdude_tests {
         .expect("run_install_custom must complete all 6 steps against simulator");
 
         let snap = sim.worker.snapshot();
-        assert_eq!(snap.firmware.software_version, "V00.11.91");
+        assert_eq!(snap.firmware.software_version, "V00.11.92");
         assert!(snap.firmware.is_custom);
         assert_eq!(snap.app_sha256, sha256_hex(&tgt_bytes));
         assert_eq!(snap.bootloader_sha256, orig_boot_sha);
@@ -238,14 +238,14 @@ mod avrdude_tests {
         );
         sim.worker.set_faults(|f| f.bootloader_silent = false);
 
-        // 5. install-custom safeguards: charger already patched (V00.11.91), then unknown version (V99.00.00)
+        // 5. install-custom safeguards: charger already patched (V00.11.92), then unknown version (V99.00.00)
         let (_, tgt_bytes, manifest) = build_synthetic_patch_fixture();
         sim.worker
             .load_app_image(
                 &tgt_bytes,
                 FirmwareProfile {
-                    software_version: "V00.11.91".into(),
-                    about: Some("Custom FW V00.11.91".into()),
+                    software_version: "V00.11.92".into(),
+                    about: Some("Custom FW V00.11.92".into()),
                     is_custom: true,
                 },
             )
@@ -352,12 +352,13 @@ mod avrdude_tests {
             &dir,
             TimingConfig::fast_for_tests(),
         )
-        .expect("real V01.19.02 -> V00.11.91 install-custom must succeed");
+        .expect("real V01.19.02 -> V00.11.92 install-custom must succeed");
 
         let snap = worker.snapshot();
-        assert_eq!(snap.firmware.software_version, "V00.11.91");
+        assert_eq!(snap.firmware.software_version, "V00.11.92");
         assert_eq!(snap.bootloader_sha256, boot_sha_before);
         assert!(snap.firmware.is_custom);
+        let v92_sha = snap.app_sha256.clone();
 
         // Direct integrity check of the bootloader >= 0x3E000 (8 KB size padded with 0xFF)
         let mut boot_bytes = read_intel_hex_file(boot_hex).unwrap();
@@ -366,6 +367,37 @@ mod avrdude_tests {
             sha256_hex(&boot_bytes[ATMEGA2560_BOOTLOADER_OFFSET..]),
             snap.bootloader_sha256
         );
+
+        // Trampoline upgrade flow: V00.11.91 -> V00.11.92 via install-custom
+        let legacy_91: PatchManifest =
+            serde_json::from_str(include_str!("../patches/patch_v01_19_02_to_v00_11_91.json"))
+                .unwrap();
+        let v91_bytes = legacy_91.apply(trimmed_orig).unwrap();
+        let v91_hex = dir.join("v00_11_91.hex");
+        std::fs::write(&v91_hex, encode_intel_hex(&v91_bytes).unwrap()).unwrap();
+        run_flash_with_timing(
+            &v91_hex,
+            Some(&port),
+            None,
+            false,
+            TimingConfig::fast_for_tests(),
+        )
+        .expect("Level 1 whitelisted flash to V00.11.91 must succeed");
+        assert_eq!(worker.snapshot().firmware.software_version, "V00.11.91");
+
+        run_install_custom_with_config(
+            Some(&port),
+            None,
+            &manifests,
+            Lang::En,
+            &dir,
+            TimingConfig::fast_for_tests(),
+        )
+        .expect("trampoline V00.11.91 -> V00.11.92 install-custom must succeed");
+        let snap_trampoline = worker.snapshot();
+        assert_eq!(snap_trampoline.firmware.software_version, "V00.11.92");
+        assert_eq!(snap_trampoline.app_sha256, v92_sha);
+        assert_eq!(snap_trampoline.bootloader_sha256, boot_sha_before);
 
         // Level 1 (official whitelist without .meta.json): restore to the official original.hex
         run_flash_with_timing(

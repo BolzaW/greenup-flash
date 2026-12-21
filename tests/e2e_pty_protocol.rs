@@ -145,8 +145,8 @@ mod unix_tests {
         sim.worker.register_firmware(
             &tgt_bytes,
             FirmwareProfile {
-                software_version: "V00.11.91".into(),
-                about: Some("Custom FW patch V00.11.91 (based on official V01.19.02)".into()),
+                software_version: "V00.11.92".into(),
+                about: Some("Custom FW patch V00.11.92 (based on official V01.19.02)".into()),
                 is_custom: true,
             },
         );
@@ -215,16 +215,16 @@ mod unix_tests {
         assert_eq!(resp, vec![CMD_LEAVE_PROGMODE_ISP, 0x01, 0x01]);
         drop(port);
 
-        // 4. Application reconnection: the charger reports V00.11.91 and About:
+        // 4. Application reconnection: the charger reports V00.11.92 and About:
         std::thread::sleep(Duration::from_millis(40));
         let mut post_session = SerialSession::open(&sim.uart1_port).unwrap();
         let post_info = post_session.probe_board_info().unwrap();
-        assert_eq!(post_info.software_version.as_deref(), Some("V00.11.91"));
+        assert_eq!(post_info.software_version.as_deref(), Some("V00.11.92"));
         assert!(
             post_info
                 .about
                 .as_deref()
-                .is_some_and(|a| a.contains("Custom FW patch V00.11.91"))
+                .is_some_and(|a| a.contains("Custom FW patch V00.11.92"))
         );
     }
 
@@ -272,8 +272,8 @@ mod unix_tests {
         sim.worker.register_firmware(
             &tgt_bytes,
             FirmwareProfile {
-                software_version: "V00.11.91".into(),
-                about: Some("Custom FW patch V00.11.91 (based on official V01.19.02)".into()),
+                software_version: "V00.11.92".into(),
+                about: Some("Custom FW patch V00.11.92 (based on official V01.19.02)".into()),
                 is_custom: true,
             },
         );
@@ -370,11 +370,11 @@ mod unix_tests {
 
         let mut u1_session = SerialSession::open(&sim.uart1_port).unwrap();
         let info = u1_session.probe_board_info().unwrap();
-        assert_eq!(info.software_version.as_deref(), Some("V00.11.91"));
+        assert_eq!(info.software_version.as_deref(), Some("V00.11.92"));
         assert!(
             info.about
                 .as_deref()
-                .is_some_and(|a| a.contains("Custom FW patch V00.11.91"))
+                .is_some_and(|a| a.contains("Custom FW patch V00.11.92"))
         );
     }
 
