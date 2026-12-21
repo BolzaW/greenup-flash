@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "greenup-flash"
-version = "1.3.0-dev"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "bzip2-rs",
