@@ -171,7 +171,7 @@
   "rescue_summary_note": "  - Mode         : Direct cold-boot bootloader catch (no UpdateAuth, 5 s boot window)",
   "rescue_confirm": "WARNING: Rescue mode cannot verify State:A before flashing. With vehicle unplugged and cover closed, confirm you want to continue?",
   "rescue_level2_ok": "[+] Level 2 (Verified backup, offline mode): Valid .meta.json receipt (station serial number cannot be checked in rescue mode).",
-  "rescue_instructions": "[!] RESCUE MODE ACTIVE (port {port}, timeout {secs} s):\n    1. Make sure any vehicle is unplugged and the station cover is CLOSED.\n    2. Turn OFF the station circuit breaker (if not already off), wait 5 s, then turn it ON now.\n    3. The front green LEDs will light up as soon as the bootloader is caught.",
+  "rescue_instructions": "[!] RESCUE MODE ACTIVE (port {port}, timeout {secs} s):\n    1. Make sure any vehicle is unplugged and the station cover is CLOSED.\n    2. Turn OFF the station circuit breaker (if not already off) and wait until ALL LEDs are completely OFF (up to ~30–60 s due to the internal backup reserve).\n    3. Then turn the circuit breaker back ON. The front green LEDs will light up as soon as the bootloader is caught.",
   "rescue_waiting_spinner": "Waiting for STK500v2 bootloader on {port} (power-cycle the station)...",
   "rescue_caught": "[+] STK500v2 bootloader caught ({sig})! Starting flash immediately...",
   "rescue_timeout": "No STK500v2 bootloader detected on '{port}' within {secs} s. Check the serial port and try again by power-cycling the breaker.",

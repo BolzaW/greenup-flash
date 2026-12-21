@@ -171,7 +171,7 @@
   "rescue_summary_note": "  - Mode         : Accroche directe du bootloader au démarrage (sans UpdateAuth, fenêtre 5 s)",
   "rescue_confirm": "ATTENTION : Le mode rescue ne peut pas vérifier State:A avant écriture. Véhicule débranché et capot fermé, confirmez-vous vouloir continuer ?",
   "rescue_level2_ok": "[+] Niveau 2 (Backup intègre, mode hors-ligne) : Reçu .meta.json valide (numéro de série borne non vérifiable en mode rescue).",
-  "rescue_instructions": "[!] MODE RESCUE ACTIF (port {port}, timeout {secs} s) :\n    1. Vérifiez que tout véhicule est débranché et que le capot de la borne est FERMÉ.\n    2. Coupez le disjoncteur de la borne (si ce n'est pas déjà fait), attendez 5 s, puis RÉARMEZ-LE maintenant.\n    3. Les voyants verts s'allumeront dès que le bootloader sera accroché.",
+  "rescue_instructions": "[!] MODE RESCUE ACTIF (port {port}, timeout {secs} s) :\n    1. Vérifiez que tout véhicule est débranché et que le capot de la borne est FERMÉ.\n    2. Coupez le disjoncteur de la borne (si ce n'est pas déjà fait) et attendez l'EXTINCTION COMPLÈTE de toutes les LEDs (jusqu'à ~30–60 s à cause de la réserve interne).\n    3. Réarmez ensuite le disjoncteur. Les voyants verts s'allumeront dès que le bootloader sera accroché.",
   "rescue_waiting_spinner": "En attente du bootloader STK500v2 sur {port} (remettez le courant)...",
   "rescue_caught": "[+] Bootloader STK500v2 accroché ({sig}) ! Lancement immédiat du flash...",
   "rescue_timeout": "Aucun bootloader STK500v2 détecté sur '{port}' dans le délai de {secs} s. Vérifiez le port série et réessayez en coupant/remettant le disjoncteur.",

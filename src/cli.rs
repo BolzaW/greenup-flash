@@ -89,8 +89,8 @@ pub enum Commands {
         #[arg(short, long)]
         port: Option<String>,
 
-        /// Maximum time to wait for the bootloader at startup, in seconds (default: 60)
-        #[arg(long, default_value_t = 60)]
+        /// Maximum time to wait for the bootloader at startup, in seconds (default: 120)
+        #[arg(long, default_value_t = 120)]
         timeout: u64,
 
         /// Explicit path to the avrdude executable

@@ -351,7 +351,7 @@ fn wizard_rescue(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
     run_rescue(
         &firmware_hex,
         Some(&port),
-        Duration::from_secs(60),
+        Duration::from_secs(120),
         None,
         false,
     )
