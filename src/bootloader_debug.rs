@@ -35,6 +35,8 @@ const CMD_READ_EEPROM_ISP: u8 = 0x16;
 const STATUS_CMD_OK: u8 = 0x00;
 /// Longueur du bloc d'identité contigu en début d'EEPROM (`0x00..=0x20`).
 pub const EEPROM_IDENTITY_LEN: usize = 33;
+/// Taille totale de l'EEPROM interne de l'ATmega2560 (4 Ko).
+pub const ATMEGA2560_EEPROM_SIZE: u16 = 4096;
 /// Taille max d'un bloc lu par trame `CMD_READ_EEPROM_ISP` (`msg_buf` bootloader = 260 octets).
 const EEPROM_READ_CHUNK_MAX: usize = 128;
 
@@ -854,9 +856,64 @@ fn enter_bootloader_only_debug(port_name: &str) -> Result<()> {
     drop(port);
     println!(
         "[+] Bootloader maintenu actif ({sig}) sur {port_name}.\n    \
-         Vous pouvez maintenant tester les options 2..5 ou 14.\n    \
+         Vous pouvez maintenant tester les options 2..5, 14 ou 16.\n    \
          Utilisez l'option 5 (CMD_LEAVE_PROGMODE_ISP) pour revenir en mode applicatif."
     );
+    Ok(())
+}
+
+fn backup_full_eeprom_debug(port_name: &str) -> Result<()> {
+    let (mut port, _app_info, _sig) = enter_bootloader_and_catch(port_name)?;
+    let mut seq: u8 = 2;
+
+    println!(
+        "[*] Sauvegarde complète EEPROM STK500v2 (0x0000..0x{:04X}, {} octets)...",
+        ATMEGA2560_EEPROM_SIZE - 1,
+        ATMEGA2560_EEPROM_SIZE
+    );
+    let read_res = read_eeprom_bytes(&mut port, &mut seq, 0, ATMEGA2560_EEPROM_SIZE);
+
+    // Sortie propre du bootloader dans tous les cas pour redémarrer l'applicatif
+    let _ = stk_exchange(
+        &mut port,
+        &mut seq,
+        &[CMD_LEAVE_PROGMODE_ISP, 0x01, 0x01],
+        Duration::from_millis(500),
+    );
+    drop(port);
+
+    let data = read_res?;
+    let used_bytes = data.iter().filter(|&&b| b != 0xFF).count();
+
+    let ts = Local::now().format("%Y%m%d_%H%M%S");
+    let out_dir = PathBuf::from(DEFAULT_BACKUPS_DIR);
+    std::fs::create_dir_all(&out_dir)?;
+    let bin_path = out_dir.join(format!("eeprom_{ts}.bin"));
+    let hex_path = out_dir.join(format!("eeprom_{ts}.hex"));
+
+    let ihex_content = encode_intel_hex_at(0, &data)?;
+    std::fs::write(&bin_path, &data)?;
+    std::fs::write(&hex_path, ihex_content)?;
+
+    println!("\n[+] Backup complet EEPROM enregistré !");
+    println!(
+        "    - Taille  : {} octets ({used_bytes} octets != 0xFF)",
+        data.len()
+    );
+    println!("    - SHA-256 : {}", sha256_hex(&data));
+    println!("    - BIN     : {}", bin_path.display());
+    println!("    - HEX     : {}", hex_path.display());
+
+    if let Some(ee) = parse_eeprom_board_identity(&data) {
+        println!("\n[*] Aperçu identité (0x0000..0x0020) :");
+        print_identity_comparison("Reference", &ee.reference, None);
+        print_identity_comparison("SerialNumber", &ee.serial_number, None);
+        print_identity_comparison("SoftwareVersion", &ee.software_version, None);
+        print_identity_comparison("HardwareVersion", &ee.hardware_version, None);
+        print_identity_comparison("WeekYearProduction", &ee.week_year_production, None);
+    }
+
+    println!("\n[+] CMD_LEAVE_PROGMODE_ISP envoyé : la borne redémarre en mode applicatif.");
     Ok(())
 }
 
@@ -904,6 +961,7 @@ pub fn run_debug_menu(port_name: &str) -> Result<()> {
             m.dbg_item_extract.as_str(),
             "14. Lire l'identité borne depuis l'EEPROM en bootloader (auto-entrée + comparaison + sortie)",
             "15. Entrer en bootloader et le maintenir actif (UpdateAuth + 0x1B + CMD_SIGN_ON)",
+            "16. Sauvegarder l'EEPROM complète (4 Ko, 0x0000..0x0FFF) en .bin et .hex",
             m.dbg_item_back.as_str(),
         ];
 
@@ -1016,6 +1074,7 @@ pub fn run_debug_menu(port_name: &str) -> Result<()> {
             12 => extract_bootloader_from_board(port_name),
             13 => read_eeprom_identity_debug(port_name),
             14 => enter_bootloader_only_debug(port_name),
+            15 => backup_full_eeprom_debug(port_name),
             _ => return Ok(()),
         };
 
