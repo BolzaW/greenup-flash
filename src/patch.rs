@@ -7,31 +7,29 @@ const PATCH_001190_TO_001191: &str = include_str!("../patches/patch_v00_11_90_to
 
 #[derive(Debug, Error)]
 pub enum PatchError {
-    #[error("Manifeste JSON invalide : {0}")]
+    #[error("Invalid JSON manifest: {0}")]
     InvalidManifest(#[from] serde_json::Error),
 
-    #[error("Données hexadécimales invalides au segment {offset_hex} : {source}")]
+    #[error("Invalid hexadecimal data in segment {offset_hex}: {source}")]
     InvalidSegmentHex {
         offset_hex: String,
         source: hex::FromHexError,
     },
 
-    #[error(
-        "Incohérence de longueur au segment {offset_hex} : attendu {expected}, décodé {actual}"
-    )]
+    #[error("Length mismatch in segment {offset_hex}: expected {expected}, decoded {actual}")]
     SegmentLengthMismatch {
         offset_hex: String,
         expected: usize,
         actual: usize,
     },
 
-    #[error("Taille source inattendue : attendu {expected} octets, reçu {actual} octets")]
+    #[error("Unexpected source size: expected {expected} bytes, got {actual} bytes")]
     SourceSizeMismatch { expected: usize, actual: usize },
 
-    #[error("SHA-256 source non reconnu : attendu {expected}, calculé {actual}")]
+    #[error("Unrecognized source SHA-256: expected {expected}, computed {actual}")]
     SourceHashMismatch { expected: String, actual: String },
 
-    #[error("Échec du contrôle d'intégrité post-patch : attendu {expected}, calculé {actual}")]
+    #[error("Post-patch integrity check failed: expected {expected}, computed {actual}")]
     TargetHashMismatch { expected: String, actual: String },
 }
 
@@ -58,7 +56,7 @@ pub struct PatchManifest {
 }
 
 impl PatchManifest {
-    /// Charge tous les manifestes de patch embarqués dans le binaire.
+    /// Loads all patch manifests embedded in the binary.
     pub fn embedded_all() -> Result<Vec<Self>, PatchError> {
         let raw_manifests = [PATCH_011902_TO_001191, PATCH_001190_TO_001191];
         raw_manifests
@@ -67,7 +65,7 @@ impl PatchManifest {
             .collect()
     }
 
-    /// Recherche un manifeste embarqué correspondant au buffer source via son SHA-256 exact.
+    /// Looks up an embedded manifest matching the source buffer by its exact SHA-256.
     pub fn find_matching_source<'a>(
         manifests: &'a [Self],
         source_bytes: &[u8],
@@ -78,13 +76,13 @@ impl PatchManifest {
         })
     }
 
-    /// Recherche un manifeste embarqué compatible avec une version firmware (ex: `"V01.19.02"` ou `"011902"`).
+    /// Looks up an embedded manifest compatible with a firmware version (e.g.: `"V01.19.02"` or `"011902"`).
     pub fn find_by_source_version<'a>(manifests: &'a [Self], fw_version: &str) -> Option<&'a Self> {
         let compact: String = fw_version.chars().filter(|c| c.is_ascii_digit()).collect();
         manifests.iter().find(|m| m.source_version == compact)
     }
 
-    /// Vérifie l'intégrité structurelle interne du manifeste.
+    /// Verifies the internal structural integrity of the manifest.
     pub fn validate_structure(&self) -> Result<(), PatchError> {
         for seg in &self.segments {
             let decoded =
@@ -103,7 +101,7 @@ impl PatchManifest {
         Ok(())
     }
 
-    /// Applique le patch en mémoire avec double contrôle cryptographique SHA-256.
+    /// Applies the patch in memory with double SHA-256 cryptographic checking.
     pub fn apply(&self, source_bytes: &[u8]) -> Result<Vec<u8>, PatchError> {
         if source_bytes.len() < self.source_size {
             return Err(PatchError::SourceSizeMismatch {
@@ -217,7 +215,7 @@ mod tests {
                 .is_some()
         );
 
-        // Rejets apply()
+        // apply() rejections
         assert!(matches!(
             valid_manifest.apply(&src[..10]),
             Err(PatchError::SourceSizeMismatch { .. })
@@ -237,7 +235,7 @@ mod tests {
             Err(PatchError::TargetHashMismatch { .. })
         ));
 
-        // Rejets validate_structure() / segments corrompus
+        // validate_structure() rejections / corrupted segments
         let mut bad_hex = valid_manifest.clone();
         bad_hex.segments[0].data_hex = "zzzz".into();
         assert!(matches!(

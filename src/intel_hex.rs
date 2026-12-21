@@ -3,21 +3,20 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use ihex::{Reader, Record};
 
-/// Début de la section bootloader 8 Ko sur ATmega2560 (`BOOTSZ=00`, 4096 mots = 8192 octets).
+/// Start of the 8 KB bootloader section on ATmega2560 (`BOOTSZ=00`, 4096 words = 8192 bytes).
 pub const ATMEGA2560_BOOTLOADER_OFFSET: usize = 0x3E000;
 
-/// Décode un fichier Intel HEX en mémoire linéaire initialisée à `0xFF`.
+/// Decodes an Intel HEX file into linear memory initialized to `0xFF`.
 pub fn read_intel_hex_file(path: &Path) -> Result<Vec<u8>> {
     let content = std::fs::read_to_string(path).with_context(|| {
-        format!(
-            "Impossible de lire le fichier Intel HEX : {}",
-            path.display()
-        )
+        crate::i18n::msg()
+            .ihex_read_fail
+            .replace("{path}", &path.display().to_string())
     })?;
     decode_intel_hex(&content)
 }
 
-/// Décode le contenu texte Intel HEX en buffer linéaire initialisé à `0xFF`.
+/// Decodes Intel HEX text content into a linear buffer initialized to `0xFF`.
 pub fn decode_intel_hex(content: &str) -> Result<Vec<u8>> {
     let mut base_addr: usize = 0;
     let mut max_end: usize = 0;
@@ -46,7 +45,7 @@ pub fn decode_intel_hex(content: &str) -> Result<Vec<u8>> {
     }
 
     if chunks.is_empty() {
-        bail!("Aucune donnée trouvée dans le fichier Intel HEX");
+        bail!("{}", crate::i18n::msg().ihex_no_data);
     }
 
     let mut buffer = vec![0xFF; max_end];
@@ -56,8 +55,8 @@ pub fn decode_intel_hex(content: &str) -> Result<Vec<u8>> {
     Ok(buffer)
 }
 
-/// Écarte la zone bootloader (`>= 0x3E000`) puis supprime tous les octets vierges `0xFF` de fin
-/// afin d'obtenir uniquement l'image applicative utile.
+/// Discards the bootloader area (`>= 0x3E000`), then strips all trailing blank `0xFF` bytes
+/// to obtain only the useful application image.
 pub fn strip_bootloader_and_trim_ff(flash: &[u8]) -> &[u8] {
     let app_limit = flash.len().min(ATMEGA2560_BOOTLOADER_OFFSET);
     let mut end = app_limit;
@@ -67,7 +66,7 @@ pub fn strip_bootloader_and_trim_ff(flash: &[u8]) -> &[u8] {
     &flash[..end]
 }
 
-/// Extrait la section bootloader (`0x3E000..`) depuis un dump complet ATmega2560.
+/// Extracts the bootloader section (`0x3E000..`) from a full ATmega2560 dump.
 pub fn extract_bootloader_region(flash: &[u8]) -> Option<&[u8]> {
     if flash.len() <= ATMEGA2560_BOOTLOADER_OFFSET {
         return None;
@@ -79,13 +78,13 @@ pub fn extract_bootloader_region(flash: &[u8]) -> Option<&[u8]> {
     Some(boot)
 }
 
-/// Encode un buffer binaire linéaire au format Intel HEX à partir de l'adresse `0x00000`.
+/// Encodes a linear binary buffer to Intel HEX format starting at address `0x00000`.
 pub fn encode_intel_hex(data: &[u8]) -> Result<String> {
     encode_intel_hex_at(0, data)
 }
 
-/// Encode un buffer binaire linéaire au format Intel HEX à partir d'une adresse de base arbitraire
-/// (supporte > 64 Ko pour l'ATmega2560, par ex. `0x3E000` pour le bootloader).
+/// Encodes a linear binary buffer to Intel HEX format from an arbitrary base address
+/// (supports > 64 KB for the ATmega2560, e.g. `0x3E000` for the bootloader).
 pub fn encode_intel_hex_at(base_addr: usize, data: &[u8]) -> Result<String> {
     let mut records: Vec<Record> = Vec::new();
     let mut current_upper: Option<u16> = None;
@@ -108,7 +107,7 @@ pub fn encode_intel_hex_at(base_addr: usize, data: &[u8]) -> Result<String> {
 
     records.push(Record::EndOfFile);
     ihex::create_object_file_representation(&records)
-        .context("Échec de génération de la représentation Intel HEX")
+        .with_context(|| crate::i18n::msg().ihex_encode_fail.clone())
 }
 
 #[cfg(test)]

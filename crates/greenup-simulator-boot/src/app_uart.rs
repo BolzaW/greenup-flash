@@ -2,7 +2,7 @@ use crate::faults::FaultConfig;
 use crate::memory::{SimMemory, sha256_hex};
 use crate::stk500v2::BootPort;
 
-/// Identité matérielle et logicielle d'une carte de puissance Green'up Premium simulée.
+/// Hardware and software identity of a simulated Green'up Premium power board.
 #[derive(Debug, Clone)]
 pub struct BoardIdentity {
     pub hardware_version: String,
@@ -28,7 +28,7 @@ impl Default for BoardIdentity {
     }
 }
 
-/// Profil firmware détecté en Flash au saut applicatif (`0x0000`).
+/// Firmware profile detected in Flash at the application jump (`0x0000`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirmwareProfile {
     pub software_version: String,
@@ -36,7 +36,7 @@ pub struct FirmwareProfile {
     pub is_custom: bool,
 }
 
-/// Entrée de catalogue SHA-256 permettant au simulateur de reconnaître un firmware flashé.
+/// SHA-256 catalog entry allowing the simulator to recognize a flashed firmware.
 #[derive(Debug, Clone)]
 pub struct KnownFirmwareEntry {
     pub size: usize,
@@ -44,7 +44,7 @@ pub struct KnownFirmwareEntry {
     pub profile: FirmwareProfile,
 }
 
-/// Retourne la table des firmwares officiels/custom connus (alignée sur `greenup-flash/src/whitelist.rs`).
+/// Returns the table of known official/custom firmwares (aligned with `greenup-flash/src/whitelist.rs`).
 pub fn builtin_firmware_catalog() -> Vec<KnownFirmwareEntry> {
     vec![
         KnownFirmwareEntry {
@@ -137,7 +137,7 @@ pub fn builtin_firmware_catalog() -> Vec<KnownFirmwareEntry> {
     ]
 }
 
-/// Identifie le profil firmware présent dans `mem` via le catalogue SHA-256 ou des marqueurs embarqués.
+/// Identifies the firmware profile present in `mem` via the SHA-256 catalog or embedded markers.
 pub fn identify_firmware_in_flash(
     mem: &SimMemory,
     catalog: &[KnownFirmwareEntry],
@@ -150,7 +150,7 @@ pub fn identify_firmware_in_flash(
         }
     }
 
-    // Repli : detection d'une chaine About:Custom FW ... dans la Flash (utile pour firmwares synthétiques)
+    // Fallback: detection of an About:Custom FW ... string in Flash (useful for synthetic firmwares)
     if let Some(about_str) = extract_about_marker(trimmed) {
         let ver = extract_version_from_about(&about_str)
             .unwrap_or_else(|| fallback.software_version.clone());
@@ -195,7 +195,7 @@ fn extract_version_from_about(about: &str) -> Option<String> {
     }
 }
 
-/// Calcule le CRC-16 Modbus (`init = 0xFFFF`, polynôme réfléchi `0xA001`) sur `data`.
+/// Computes the Modbus CRC-16 (`init = 0xFFFF`, reflected polynomial `0xA001`) over `data`.
 pub fn crc16_modbus(data: &[u8]) -> u16 {
     let mut crc: u16 = 0xFFFF;
     for &b in data {
@@ -211,8 +211,8 @@ pub fn crc16_modbus(data: &[u8]) -> u16 {
     crc
 }
 
-/// Calcule le code `UpdateAuth:` exact sur 28 octets tel qu'implémenté par le firmware ATmega2560
-/// (`supervisor_commands.cpp` + `crc16Modbus(..., 27)` à boucle inclusive `0..=27`).
+/// Computes the exact 28-byte `UpdateAuth:` code as implemented by the ATmega2560 firmware
+/// (`supervisor_commands.cpp` + `crc16Modbus(..., 27)` with inclusive loop `0..=27`).
 pub fn compute_update_auth_28(identity: &BoardIdentity, sw_version: &str) -> u16 {
     let sw = normalize_version(sw_version);
     let hw = normalize_version(&identity.hardware_version);
@@ -260,18 +260,18 @@ fn compact_6_digits(v: &str) -> [u8; 6] {
     out
 }
 
-/// Résultat d'une interaction applicative sur `UART0` ou `UART1`.
+/// Result of an application interaction on `UART0` or `UART1`.
 #[derive(Debug, Clone, Default)]
 pub struct AppStepOutcome {
     pub uart0_tx: Vec<u8>,
     pub uart1_tx: Vec<u8>,
-    /// Transition vers `WatchdogCountdown` déclenchée par `0x1B` sur `UART1`.
+    /// Transition to `WatchdogCountdown` triggered by `0x1B` on `UART1`.
     pub trigger_wdt_reboot: bool,
-    /// Saut immédiat vers `0x3C000` déclenché par BLE FC 04 registre 35 sur `UART0`.
+    /// Immediate jump to `0x3C000` triggered by BLE FC 04 register 35 on `UART0`.
     pub trigger_direct_bootloader_jmp: bool,
 }
 
-/// Automate du firmware applicatif sur `UART1` (superviseur ASCII) et `UART0` (module BLE binaire).
+/// Application firmware state machine on `UART1` (ASCII supervisor) and `UART0` (binary BLE module).
 #[derive(Debug, Clone)]
 pub struct AppUartState {
     pub identity: BoardIdentity,
@@ -318,7 +318,7 @@ impl AppUartState {
         let mut out = AppStepOutcome::default();
 
         for &b in bytes {
-            // Detection immediate ESC (0x1B) sans attendre '\r' (cf. serial1_commands.cpp:342)
+            // Immediate ESC (0x1B) detection without waiting for '\r' (see serial1_commands.cpp:342)
             if b == 0x1B && self.kit_com && self.esc_lockout_armed && !faults.ignore_esc_reboot {
                 self.uart1_line_buf.clear();
                 out.trigger_wdt_reboot = true;
@@ -433,8 +433,8 @@ impl AppUartState {
         vec![format!("Default:{cmd}")]
     }
 
-    /// Gère le protocole binaire BLE sur `UART0` (`main_processing.cpp:285-617`),
-    /// notamment le registre `35` déclenchant `asm("jmp 0x3C000");`.
+    /// Handles the binary BLE protocol on `UART0` (`main_processing.cpp:285-617`),
+    /// notably register `35` triggering `asm("jmp 0x3C000");`.
     fn feed_uart0_bytes(&mut self, bytes: &[u8], faults: &FaultConfig) -> AppStepOutcome {
         let mut out = AppStepOutcome::default();
 
@@ -444,11 +444,11 @@ impl AppUartState {
             }
             self.uart0_frame_buf.push(b);
 
-            // Trame BLE : [0x01, fc, reg, ..., 0xFF, crc_hi, crc_lo] (longueur >= 6)
+            // BLE frame: [0x01, fc, reg, ..., 0xFF, crc_hi, crc_lo] (length >= 6)
             let len = self.uart0_frame_buf.len();
             if len >= 6 && self.uart0_frame_buf[len - 3] == 0xFF {
                 let frame = std::mem::take(&mut self.uart0_frame_buf);
-                let payload_len = frame.len() - 2; // inclut 0xFF
+                let payload_len = frame.len() - 2; // includes 0xFF
                 let expected_crc = crc16_modbus(&frame[..payload_len]);
                 let actual_crc =
                     u16::from_be_bytes([frame[frame.len() - 2], frame[frame.len() - 1]]);
@@ -476,14 +476,14 @@ impl AppUartState {
 
         match reg {
             1 => {
-                // SerialNumber en entier 24 bits big-endian
+                // SerialNumber as a 24-bit big-endian integer
                 let sn: u32 = self.identity.serial_number.trim().parse().unwrap_or(0);
                 out.push(((sn >> 16) & 0xFF) as u8);
                 out.push(((sn >> 8) & 0xFF) as u8);
                 out.push((sn & 0xFF) as u8);
             }
             2 => {
-                // Reference en entier 16 bits big-endian
+                // Reference as a 16-bit big-endian integer
                 let rf: u16 = self.identity.reference.trim().parse().unwrap_or(0);
                 out.push((rf >> 8) as u8);
                 out.push((rf & 0xFF) as u8);
@@ -528,7 +528,7 @@ impl AppUartState {
     }
 }
 
-/// Construit une requête BLE FC 04 sur `UART0` (`[0x01, 0x04, reg, 0xFF, crc_hi, crc_lo]`).
+/// Builds a BLE FC 04 request on `UART0` (`[0x01, 0x04, reg, 0xFF, crc_hi, crc_lo]`).
 pub fn build_uart0_ble_fc04_request(reg: u8) -> Vec<u8> {
     let mut frame = vec![0x01, 0x04, reg, 0xFF];
     let crc = crc16_modbus(&frame);
@@ -565,7 +565,7 @@ mod tests {
         let mut app = AppUartState::new(id.clone(), fw);
         let faults = FaultConfig::default();
 
-        // ESC avant handshake/auth : ignore
+        // ESC before handshake/auth: ignored
         let o = app.feed_bytes(BootPort::Uart1, &[0x1B, b'\r'], &faults);
         assert!(!o.trigger_wdt_reboot);
 

@@ -1,20 +1,20 @@
 use std::time::Duration;
 
-/// Configuration d'injection de pannes pour tester la robustesse de `greenup-flash` et des outils OTA.
+/// Fault-injection configuration to test the robustness of `greenup-flash` and OTA tools.
 #[derive(Debug, Clone, Default)]
 pub struct FaultConfig {
-    /// Force `UpdateAuth:` à répondre `UpdateCodeNOK` même pour un code valide.
+    /// Forces `UpdateAuth:` to answer `UpdateCodeNOK` even for a valid code.
     pub reject_update_auth: bool,
-    /// Ignore l'octet `0x1B` (ESC) même lorsque `UpdateAuth:` a réussi.
+    /// Ignores the `0x1B` (ESC) byte even when `UpdateAuth:` succeeded.
     pub ignore_esc_reboot: bool,
-    /// Rend le bootloader muet face aux trames STK500v2.
+    /// Makes the bootloader silent in response to STK500v2 frames.
     pub bootloader_silent: bool,
-    /// Corrompt un octet lors de l'écriture Flash (`CMD_PROGRAM_FLASH_ISP`) pour faire échouer la vérification.
+    /// Corrupts one byte during Flash writes (`CMD_PROGRAM_FLASH_ISP`) to make verification fail.
     pub corrupt_flash_write: bool,
-    /// Force l'expiration immédiate du timeout OTA `UART0` (`status = 0x03` + effacement Flash).
+    /// Forces immediate expiry of the `UART0` OTA timeout (`status = 0x03` + Flash erase).
     pub force_ota_timeout: bool,
-    /// Surcharge optionnelle de la durée du Watchdog (`WDTO_8S`), par ex. pour simuler un dépassement de délai.
+    /// Optional override of the Watchdog duration (`WDTO_8S`), e.g. to simulate a timeout overrun.
     pub wdt_duration_override: Option<Duration>,
-    /// Ignore le saut bootloader via registre BLE 35 sur `UART0`.
+    /// Ignores the bootloader jump via BLE register 35 on `UART0`.
     pub uart0_refuse_jmp: bool,
 }

@@ -106,9 +106,9 @@ A banner shows the embedded patches, the `avrdude` status and the safety reminde
 | **Diagnose station** | Reads the station identity, firmware version and state, and tells you which patch/update is compatible. |
 | **Backup current firmware** | Dumps the station's Flash into `./backups/` with a verification receipt. |
 | **Flash an authorized firmware** | Writes a verified firmware `.hex` file to the station. |
-| **[EMERGENCY] Recover a bricked station at boot (rescue)** | Catches the STK500v2 bootloader at cold boot (without `UpdateAuth`) to flash an official firmware or verified backup when the station no longer boots. |
 | **Patch an official `.hex` locally** | Applies the custom patch on a `V01.19.02` file, without any station connected. |
 | **Update an official `.hex` locally** | Upgrades a `V01.17.77` / `V01.18.10` file to `V01.19.02`, without any station connected. |
+| **Recover a bricked station at boot (rescue)** | Catches the STK500v2 bootloader at cold boot (without `UpdateAuth`) to flash an official firmware or verified backup when the station no longer boots. |
 | **Language** | Switches between English and French on the fly. |
 
 The wizard lists the serial ports it finds and the `.hex` files available in the current folder and in `./backups/`, so you rarely have to type anything.
@@ -170,7 +170,7 @@ For contributors and anyone who wants to build from source.
 
 - **Rust** (2024 edition, `rustc >= 1.85`)
 - **`avrdude` >= 6.3** in `PATH` (or passed via `--avrdude-path`) to talk to a real station
-- The core protocol & driver crates (`greenup-protocol`, `greenup-driver`) are fetched automatically by Cargo from [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.3.0`).
+- The core protocol & driver crates (`greenup-protocol`, `greenup-driver`) are fetched automatically by Cargo from [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.4.0`).
 
 ### Build & run
 

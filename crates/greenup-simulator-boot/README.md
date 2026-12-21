@@ -1,41 +1,41 @@
 # `greenup-simulator-boot`
 
-Simulateur haute fidélité du **bootloader ATmega2560** et de la **mécanique d'entrée en bootloader** des bornes Legrand Green'up Premium, fidèle à la rétro-ingénierie complète documentée dans `greenup-heart/bootloader/`.
+High-fidelity simulator of the **ATmega2560 bootloader** and of the **bootloader entry mechanism** of Legrand Green'up Premium charging stations, faithful to the complete reverse engineering documented in `greenup-heart/bootloader/`.
 
-Il permet de développer et tester **de bout en bout** sur un poste Linux/WSL/macOS ou en CI :
-- **`greenup-flash`** sur **`UART1`** (port USB maintenance interne : handshake `RaspberryPiModeOK`, identité, `UpdateAuth:` CRC-16 Modbus 28 octets / 5 chiffres custom, séquence d'échappement `0x1B`, Watchdog `WDTO_8S`, octet de réveil `0x00`, et dialogue réel avec `avrdude -p m2560 -c wiring`).
-- **Les futurs outils OTA Bluetooth** sur **`UART0`** (protocole BLE binaire FC `0x04` registre `35` déclenchant `asm("jmp 0x3C000")`, arbitrage double UART, balise d'attente `0xC9`, sortie rapide anti-blocage, streaming propriétaire par paquets de `260` octets, détecteur EOF `256 × 0xFF`, et effacement d'urgence sur coupure secteur `PC7 == 0`).
+It lets you develop and test **end to end** on a Linux/WSL/macOS workstation or in CI:
+- **`greenup-flash`** on **`UART1`** (internal USB maintenance port: `RaspberryPiModeOK` handshake, identity, `UpdateAuth:` CRC-16 Modbus 28 bytes / 5-digit custom, `0x1B` escape sequence, `WDTO_8S` Watchdog, `0x00` wake-up byte, and real dialogue with `avrdude -p m2560 -c wiring`).
+- **Future Bluetooth OTA tools** on **`UART0`** (binary BLE protocol FC `0x04` register `35` triggering `asm("jmp 0x3C000")`, dual-UART arbitration, `0xC9` wait beacon, fast anti-lockup exit, proprietary streaming in `260`-byte packets, `256 × 0xFF` EOF detector, and emergency erase on mains loss `PC7 == 0`).
 
 ---
 
 ## Architecture
 
-- **`memory.rs`** : Mémoire Flash ATmega2560 (`256 Ko`, sémantique NOR `&=`), EEPROM (`4 Ko`), fusibles/lock bits/signature (`1E 98 01`), et protection stricte du plafond d'effacement `0x3C000` et de la zone bootloader `0x3E000..0x3FFFF`.
-- **`stk500v2.rs`** : Automate STK500v2 complet (`UART1` standard + `UART0` OTA streaming 260 octets + quirks exacts de `bootloader.c`, dont le statut `0x01` sur `CMD_LEAVE_PROGMODE_ISP` en `UART1` et le wrap 32 bits sur `CMD_LOAD_ADDRESS`).
-- **`app_uart.rs`** : Couche applicative `Serial1` (`UART1` ASCII) et `Serial` (`UART0` BLE FC `0x04`), calcul `UpdateAuth:` sur 28 octets, et ré-identification SHA-256 du firmware au saut applicatif `0x0000`.
-- **`lifecycle.rs`** : Orchestrateur complet (`ApplicationRunning` → `WatchdogCountdown` / `Uart0JmpCountdown` → `BootloaderActive` → `jump_to_0x0000`).
-- **`faults.rs`** : Injection de pannes (rejet `UpdateAuth`, silence bootloader, corruption d'écriture Flash, timeout OTA, refus `0x1B`).
-- **`pty.rs` / `worker.rs`** : Transport POSIX PTY (`openpty`) qui **ferme immédiatement le descripteur `slave`** côté simulateur afin que `ensure_port_not_in_use()` (`/proc/<pid>/fd`) et la bascule `SerialSession` → `avrdude` fonctionnent exactement comme sur un adaptateur USB-série physique.
+- **`memory.rs`** : ATmega2560 Flash memory (`256 KB`, NOR semantics `&=`), EEPROM (`4 KB`), fuses/lock bits/signature (`1E 98 01`), and strict protection of the `0x3C000` erase ceiling and of the `0x3E000..0x3FFFF` bootloader area.
+- **`stk500v2.rs`** : Complete STK500v2 state machine (standard `UART1` + `UART0` 260-byte OTA streaming + exact quirks of `bootloader.c`, including status `0x01` on `CMD_LEAVE_PROGMODE_ISP` on `UART1` and the 32-bit wrap on `CMD_LOAD_ADDRESS`).
+- **`app_uart.rs`** : Application layer `Serial1` (`UART1` ASCII) and `Serial` (`UART0` BLE FC `0x04`), 28-byte `UpdateAuth:` computation, and SHA-256 re-identification of the firmware at the `0x0000` application jump.
+- **`lifecycle.rs`** : Full orchestrator (`ApplicationRunning` → `WatchdogCountdown` / `Uart0JmpCountdown` → `BootloaderActive` → `jump_to_0x0000`).
+- **`faults.rs`** : Fault injection (`UpdateAuth` rejection, bootloader silence, Flash write corruption, OTA timeout, `0x1B` refusal).
+- **`pty.rs` / `worker.rs`** : POSIX PTY transport (`openpty`) that **immediately closes the `slave` descriptor** on the simulator side so that `ensure_port_not_in_use()` (`/proc/<pid>/fd`) and the `SerialSession` → `avrdude` handover work exactly as with a physical USB-serial adapter.
 
 ---
 
-## Utilisation en CLI interactive
+## Interactive CLI usage
 
-Lancer le simulateur avec les temporisations matérielles réelles (`WDT 8,2 s`, fenêtre bootloader `5 s`) ou en mode accéléré (`--fast`) :
+Run the simulator with real hardware timings (`WDT 8.2 s`, `5 s` bootloader window) or in accelerated mode (`--fast`):
 
 ```bash
-# Terminal 1 : démarrer le simulateur sur /tmp/ttyUSB_sim_boot (et optionnellement --uart0 /tmp/ttyUSB_sim_ble)
+# Terminal 1: start the simulator on /tmp/ttyUSB_sim_boot (and optionally --uart0 /tmp/ttyUSB_sim_ble)
 cargo run -p greenup-simulator-boot -- --uart1 /tmp/ttyUSB_sim_boot --verbose
 
-# Terminal 2 : pointer greenup-flash vers le port virtuel
+# Terminal 2: point greenup-flash at the virtual port
 cargo run -- info --port /tmp/ttyUSB_sim_boot
 cargo run -- backup --port /tmp/ttyUSB_sim_boot
 cargo run -- debug-bootloader --port /tmp/ttyUSB_sim_boot
 ```
 
-Commandes interactives disponibles dans la console du simulateur :
-- `status` : affiche la phase courante, le firmware actif, les LEDs virtuelles (Rouge/Blanc/Vert) et les SHA-256.
-- `state <A|B|C|E>` : modifie l'état FSM de la borne (ex. `state B` pour simuler un véhicule branché).
-- `mains <on|off>` : simule le signal secteur `PC7` (coupure 230 V pendant OTA `UART0`).
-- `bootloader` : force l'entrée immédiate dans la fenêtre bootloader.
-- `fault <auth|esc|silent|corrupt|ota-timeout|clear>` : injecte ou réinitialise une panne.
+Interactive commands available in the simulator console:
+- `status` : shows the current phase, the active firmware, the virtual LEDs (Red/White/Green) and the SHA-256 hashes.
+- `state <A|B|C|E>` : changes the station's FSM state (e.g. `state B` to simulate a plugged-in vehicle).
+- `mains <on|off>` : simulates the `PC7` mains signal (230 V cut during `UART0` OTA).
+- `bootloader` : forces immediate entry into the bootloader window.
+- `fault <auth|esc|silent|corrupt|ota-timeout|clear>` : injects or resets a fault.

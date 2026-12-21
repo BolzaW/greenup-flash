@@ -1,6 +1,6 @@
 use crate::patch::sha256_hex;
 
-/// Entrée de la liste blanche des firmwares officiels Legrand autorisés pour `restore`.
+/// Whitelist entry for official Legrand firmwares allowed for `restore`.
 #[derive(Debug, Clone, Copy)]
 pub struct OfficialFirmwareEntry {
     pub version: &'static str,
@@ -8,7 +8,7 @@ pub struct OfficialFirmwareEntry {
     pub sha256: &'static str,
 }
 
-/// Liste blanche stricte des firmwares officiels Legrand (aucun firmware custom autorisé ici).
+/// Strict whitelist of official Legrand firmwares (no custom firmware allowed here).
 pub const OFFICIAL_FIRMWARE_WHITELIST: &[OfficialFirmwareEntry] = &[
     OfficialFirmwareEntry {
         version: "V01.03.20",
@@ -57,8 +57,8 @@ pub const OFFICIAL_FIRMWARE_WHITELIST: &[OfficialFirmwareEntry] = &[
     },
 ];
 
-/// Vérifie qu'un binaire décodé correspond exactement à un firmware officiel de la liste blanche
-/// (compatible à la fois avec un `.hex` officiel exact et avec un dump complet 256 Ko d'`avrdude`).
+/// Checks that a decoded binary exactly matches an official firmware in the whitelist
+/// (works with both an exact official `.hex` and a full 256 KB `avrdude` dump).
 pub fn find_whitelisted_official(binary: &[u8]) -> Option<&'static OfficialFirmwareEntry> {
     OFFICIAL_FIRMWARE_WHITELIST.iter().find(|entry| {
         binary.len() >= entry.size && sha256_hex(&binary[..entry.size]) == entry.sha256

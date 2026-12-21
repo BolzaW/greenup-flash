@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 
-/// Identifiants matériels et logiciels interrogés sur la borne pour le calcul de `UpdateAuth:`.
+/// Hardware and software identifiers queried from the station to compute `UpdateAuth:`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoardAuthIdentity {
     pub software_version: String,
@@ -10,7 +10,7 @@ pub struct BoardAuthIdentity {
     pub week_year_production: String,
 }
 
-/// Calcule le CRC-16 Modbus (init `0xFFFF`, polynôme réfléchi `0xA001`).
+/// Computes the Modbus CRC-16 (init `0xFFFF`, reflected polynomial `0xA001`).
 pub fn crc16_modbus(data: &[u8]) -> u16 {
     let mut crc: u16 = 0xFFFF;
     for &b in data {
@@ -26,8 +26,8 @@ pub fn crc16_modbus(data: &[u8]) -> u16 {
     crc
 }
 
-/// Normalise une version logicielle/matérielle au format `VXX.YY.ZZ`
-/// (ex: `"011902"` ou `"01.19.02"` -> `"V01.19.02"`).
+/// Normalizes a software/hardware version to the `VXX.YY.ZZ` format
+/// (e.g. `"011902"` or `"01.19.02"` -> `"V01.19.02"`).
 pub fn normalize_version(v: &str) -> String {
     let cleaned: String = v
         .trim()
@@ -46,12 +46,12 @@ pub fn normalize_version(v: &str) -> String {
     }
 }
 
-/// Extrait la version compacte à 6 chiffres (ex: `"V01.19.02"` -> `"011902"`).
+/// Extracts the compact 6-digit version (e.g. `"V01.19.02"` -> `"011902"`).
 pub fn compact_version(v: &str) -> String {
     v.chars().filter(|c| c.is_ascii_digit()).collect()
 }
 
-/// Construit la clé d'authentification permutée de 28 caractères ASCII selon l'algorithme Legrand.
+/// Builds the 28-character ASCII permuted authentication key according to the Legrand algorithm.
 pub fn build_auth_key(identity: &BoardAuthIdentity) -> Result<String> {
     let sw = normalize_version(&identity.software_version);
     let hw = normalize_version(&identity.hardware_version);
@@ -66,19 +66,38 @@ pub fn build_auth_key(identity: &BoardAuthIdentity) -> Result<String> {
     let ref_b = reference.as_bytes();
 
     if prod_b.len() < 5 {
-        bail!("WeekYearProduction invalide (attendu >= 5 caractères) : '{prod}'");
+        bail!(
+            "{}",
+            crate::i18n::msg()
+                .auth_prod_invalid
+                .replace("{value}", prod)
+        );
     }
     if sw_b.len() < 9 {
-        bail!("SoftwareVersion invalide (attendu VXX.YY.ZZ) : '{sw}'");
+        bail!(
+            "{}",
+            crate::i18n::msg().auth_sw_invalid.replace("{value}", &sw)
+        );
     }
     if hw_b.len() < 9 {
-        bail!("HardwareVersion invalide (attendu VXX.YY.ZZ) : '{hw}'");
+        bail!(
+            "{}",
+            crate::i18n::msg().auth_hw_invalid.replace("{value}", &hw)
+        );
     }
     if sn_b.len() < 6 {
-        bail!("SerialNumber invalide (attendu >= 6 caractères) : '{sn}'");
+        bail!(
+            "{}",
+            crate::i18n::msg().auth_sn_invalid.replace("{value}", sn)
+        );
     }
     if ref_b.len() < 6 {
-        bail!("Reference invalide (attendu >= 6 caractères) : '{reference}'");
+        bail!(
+            "{}",
+            crate::i18n::msg()
+                .auth_ref_invalid
+                .replace("{value}", reference)
+        );
     }
 
     let key_bytes = [
@@ -89,18 +108,18 @@ pub fn build_auth_key(identity: &BoardAuthIdentity) -> Result<String> {
     ];
 
     let key = std::str::from_utf8(&key_bytes)
-        .map_err(|_| anyhow::anyhow!("Caractères non-ASCII dans les identifiants borne"))?;
+        .map_err(|_| anyhow::anyhow!("{}", crate::i18n::msg().auth_non_ascii))?;
     Ok(key.to_string())
 }
 
-/// Calcule le jeton de session bootloader `UpdateAuth:` (CRC-16 Modbus sur les identifiants matériels).
+/// Computes the `UpdateAuth:` bootloader session token (Modbus CRC-16 over the hardware identifiers).
 pub fn compute_legrand_crc16(identity: &BoardAuthIdentity) -> Result<u16> {
     let key = build_auth_key(identity)?;
     Ok(crc16_modbus(key.as_bytes()))
 }
 
-/// Calcule le jeton de session `UpdateAuth:` requis par le protocole série pour basculer
-/// en mode bootloader STK500v2 à des fins de sauvegarde, de restauration ou d'interopérabilité.
+/// Computes the `UpdateAuth:` session token required by the serial protocol to switch
+/// to STK500v2 bootloader mode for backup, restore or interoperability purposes.
 pub fn compute_update_auth(identity: &BoardAuthIdentity) -> Result<String> {
     let crc = compute_legrand_crc16(identity)?;
     Ok(crc.to_string())

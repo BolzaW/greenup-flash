@@ -3,21 +3,21 @@ use std::path::Path;
 use ihex::{Reader, Record};
 use sha2::{Digest, Sha256};
 
-/// Taille totale de la Flash de l'ATmega2560 (256 Ko).
+/// Total Flash size of the ATmega2560 (256 KB).
 pub const FLASH_SIZE: usize = 262_144;
-/// Plafond strict d'effacement du bootloader Legrand (240 Ko : `0x00000..0x3BFFF`).
+/// Strict erase ceiling of the Legrand bootloader (240 KB: `0x00000..0x3BFFF`).
 pub const APP_FLASH_LIMIT: usize = 0x3C000;
-/// Début de la section bootloader 8 Ko (`BOOTSZ = 00` : `0x3E000..0x3FFFF`).
+/// Start of the 8 KB bootloader section (`BOOTSZ = 00` : `0x3E000..0x3FFFF`).
 pub const BOOTLOADER_OFFSET: usize = 0x3E000;
-/// Taille d'une page Flash sur ATmega2560.
+/// Size of a Flash page on the ATmega2560.
 pub const FLASH_PAGE_BYTES: usize = 256;
-/// Taille de l'EEPROM interne de l'ATmega2560 (4 Ko).
+/// Size of the ATmega2560 internal EEPROM (4 KB).
 pub const EEPROM_SIZE: usize = 4096;
 
-/// Signature matérielle ATmega2560 (`0x1E 0x98 0x01`).
+/// ATmega2560 hardware signature (`0x1E 0x98 0x01`).
 pub const ATMEGA2560_SIGNATURE: [u8; 3] = [0x1E, 0x98, 0x01];
 
-/// Mémoire non volatile simulée de l'ATmega2560 (Flash 256 Ko, EEPROM 4 Ko, fusibles, lock bits).
+/// Simulated non-volatile memory of the ATmega2560 (256 KB Flash, 4 KB EEPROM, fuses, lock bits).
 #[derive(Debug, Clone)]
 pub struct SimMemory {
     pub flash: Vec<u8>,
@@ -35,8 +35,8 @@ impl Default for SimMemory {
 }
 
 impl SimMemory {
-    /// Initialise une mémoire vierge (`0xFF`) dotée d'un stub bootloader non-vide en `0x3E000`
-    /// et des fusibles standards d'une carte Green'up ATmega2560 (`LOW=0xFF, HIGH=0xD8, EXT=0xFD`).
+    /// Initializes blank memory (`0xFF`) with a non-empty bootloader stub at `0x3E000`
+    /// and the standard fuses of a Green'up ATmega2560 board (`LOW=0xFF, HIGH=0xD8, EXT=0xFD`).
     pub fn new() -> Self {
         let mut mem = Self {
             flash: vec![0xFF; FLASH_SIZE],
@@ -50,29 +50,29 @@ impl SimMemory {
         mem
     }
 
-    /// Installe un marqueur bootloader minimal en `0x3E000` (sans code propriétaire)
-    /// pour que l'extraction `0x3E000..0x3FFFF` reflète une zone bootloader présente et protégée.
+    /// Installs a minimal bootloader marker at `0x3E000` (no proprietary code)
+    /// so that extracting `0x3E000..0x3FFFF` reflects a present, protected bootloader area.
     pub fn install_default_bootloader_stub(&mut self) {
         let stub: [u8; 16] = [
-            0x0C, 0x94, 0x96, 0xF0, // JMP 0x3E12C (vecteur Reset bootloader)
+            0x0C, 0x94, 0x96, 0xF0, // JMP 0x3E12C (bootloader Reset vector)
             b'A', b'V', b'R', b'I', b'S', b'P', b'_', b'2', 0x0F, 0x02, 0x0A, 0x00,
         ];
         self.flash[BOOTLOADER_OFFSET..BOOTLOADER_OFFSET + stub.len()].copy_from_slice(&stub);
     }
 
-    /// Charge un fichier Intel HEX arbitraire (applicatif, bootloader, ou image combinée) dans la Flash.
+    /// Loads an arbitrary Intel HEX file (application, bootloader, or combined image) into Flash.
     pub fn load_ihex_str(&mut self, content: &str) -> Result<usize, String> {
         let mut base_addr: usize = 0;
         let mut loaded_bytes = 0usize;
 
         for item in Reader::new(content) {
-            let record = item.map_err(|e| format!("Enregistrement Intel HEX invalide: {e}"))?;
+            let record = item.map_err(|e| format!("Invalid Intel HEX record: {e}"))?;
             match record {
                 Record::Data { offset, value } => {
                     let abs = base_addr + usize::from(offset);
                     if abs + value.len() > FLASH_SIZE {
                         return Err(format!(
-                            "Données Intel HEX hors plage ATmega2560: 0x{:X}..0x{:X}",
+                            "Intel HEX data outside ATmega2560 range: 0x{:X}..0x{:X}",
                             abs,
                             abs + value.len()
                         ));
@@ -93,18 +93,18 @@ impl SimMemory {
         Ok(loaded_bytes)
     }
 
-    /// Charge un fichier `.hex` depuis le disque dans la Flash.
+    /// Loads a `.hex` file from disk into Flash.
     pub fn load_ihex_file(&mut self, path: &Path) -> Result<usize, String> {
         let content = std::fs::read_to_string(path)
-            .map_err(|e| format!("Lecture impossible de {}: {e}", path.display()))?;
+            .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
         self.load_ihex_str(&content)
     }
 
-    /// Remplace la zone applicative (`0x00000..0x3BFFF`) par le binaire fourni.
+    /// Replaces the application area (`0x00000..0x3BFFF`) with the provided binary.
     pub fn load_app_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
         if bytes.len() > BOOTLOADER_OFFSET {
             return Err(format!(
-                "Image applicative trop grande ({} > {})",
+                "Application image too large ({} > {})",
                 bytes.len(),
                 BOOTLOADER_OFFSET
             ));
@@ -114,12 +114,12 @@ impl SimMemory {
         Ok(())
     }
 
-    /// Efface intégralement la zone applicative autorisée (`0x00000..0x3BFFF`).
+    /// Fully erases the permitted application area (`0x00000..0x3BFFF`).
     pub fn erase_application_flash(&mut self) {
         self.flash[..APP_FLASH_LIMIT].fill(0xFF);
     }
 
-    /// Efface une page de 256 octets si elle reste strictement sous le plafond `0x3C000`.
+    /// Erases a 256-byte page if it stays strictly below the `0x3C000` ceiling.
     pub fn erase_page(&mut self, page_addr: usize) -> bool {
         let aligned = page_addr & !(FLASH_PAGE_BYTES - 1);
         if aligned >= APP_FLASH_LIMIT {
@@ -130,8 +130,8 @@ impl SimMemory {
         true
     }
 
-    /// Programme des octets en Flash en respectant la protection bootloader (`>= 0x3E000`)
-    /// et le comportement physique NOR (`&=`, les bits ne peuvent passer que de 1 à 0 sans effacement).
+    /// Programs bytes into Flash while honoring bootloader protection (`>= 0x3E000`)
+    /// and physical NOR behavior (`&=`, bits can only go from 1 to 0 without an erase).
     pub fn write_flash_nor(&mut self, start_addr: usize, data: &[u8]) {
         for (i, &b) in data.iter().enumerate() {
             let addr = start_addr + i;
@@ -141,7 +141,7 @@ impl SimMemory {
         }
     }
 
-    /// Lit `len` octets de Flash depuis `addr` (avec bouclage 256 Ko sur 18 bits).
+    /// Reads `len` bytes of Flash from `addr` (with 256 KB wrap-around on 18 bits).
     pub fn read_flash(&self, addr: usize, len: usize) -> Vec<u8> {
         let mut out = Vec::with_capacity(len);
         for i in 0..len {
@@ -150,12 +150,12 @@ impl SimMemory {
         out
     }
 
-    /// Retourne `true` si la Flash applicative contient un vecteur Reset non vierge en `0x0000`.
+    /// Returns `true` if the application Flash contains a non-blank Reset vector at `0x0000`.
     pub fn has_valid_reset_vector(&self) -> bool {
         !(self.flash[0] == 0xFF && self.flash[1] == 0xFF)
     }
 
-    /// Extrait l'image applicative utile (`< 0x3E000`, `0xFF` de fin retirés).
+    /// Extracts the useful application image (`< 0x3E000`, trailing `0xFF` stripped).
     pub fn trimmed_app_bytes(&self) -> &[u8] {
         let mut end = BOOTLOADER_OFFSET;
         while end > 0 && self.flash[end - 1] == 0xFF {
@@ -164,24 +164,24 @@ impl SimMemory {
         &self.flash[..end]
     }
 
-    /// Calcule le SHA-256 hexadécimal de l'image applicative utile (sans le bootloader).
+    /// Computes the hexadecimal SHA-256 of the useful application image (excluding the bootloader).
     pub fn app_sha256_hex(&self) -> String {
         sha256_hex(self.trimmed_app_bytes())
     }
 
-    /// Calcule le SHA-256 hexadécimal de la région bootloader (`0x3E000..0x3FFFF`).
+    /// Computes the hexadecimal SHA-256 of the bootloader region (`0x3E000..0x3FFFF`).
     pub fn bootloader_sha256_hex(&self) -> String {
         sha256_hex(&self.flash[BOOTLOADER_OFFSET..])
     }
 
-    /// Construit une image applicative AVR synthétique valide pour les tests CI sans binaire propriétaire.
+    /// Builds a valid synthetic AVR application image for CI tests without a proprietary binary.
     ///
-    /// Inclut un vecteur `JMP` ATmega2560 (`0x940C`) et les marqueurs vitaux contrôlés par `greenup-flash`
+    /// Includes an ATmega2560 `JMP` vector (`0x940C`) and the vital markers checked by `greenup-flash`
     /// (`UpdateCodeOK`, `RaspberryPiModeOK`, `State:`).
     pub fn build_synthetic_app_image(size: usize, version_tag: &str, fill: u8) -> Vec<u8> {
         let actual_size = size.clamp(81_920, APP_FLASH_LIMIT);
         let mut fw = vec![fill; actual_size];
-        // Vecteur Reset ATmega2560 : JMP 0x01D52
+        // ATmega2560 Reset vector: JMP 0x01D52
         fw[0] = 0x0C;
         fw[1] = 0x94;
         fw[2] = 0xA9;
@@ -228,7 +228,7 @@ mod tests {
         mem.write_flash_nor(0x100, &[0xAA, 0x55]);
         assert_eq!(mem.read_flash(0x100, 2), vec![0xAA, 0x55]);
 
-        // Sans effacement, écrire 0xFF ne remet pas les bits à 1 (0xAA & 0x0F = 0x0A)
+        // Without an erase, writing 0xFF does not set bits back to 1 (0xAA & 0x0F = 0x0A)
         mem.write_flash_nor(0x100, &[0x0F, 0xFF]);
         assert_eq!(mem.read_flash(0x100, 2), vec![0x0A, 0x55]);
 

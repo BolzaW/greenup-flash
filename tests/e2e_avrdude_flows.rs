@@ -30,7 +30,9 @@ mod avrdude_tests {
     #[test]
     fn e2e_avrdude_backup_and_level2_restore() {
         let Some(_avrdude) = find_local_avrdude() else {
-            eprintln!("[SKIP] avrdude >= 6.3 absent de l'environnement : test avrdude ignoré.");
+            eprintln!(
+                "[SKIP] avrdude >= 6.3 not available in this environment: avrdude test skipped."
+            );
             return;
         };
 
@@ -41,7 +43,7 @@ mod avrdude_tests {
         let original_app_sha = sim.worker.snapshot().app_sha256;
         let original_boot_sha = sim.worker.snapshot().bootloader_sha256;
 
-        // 1. Backup complet via avrdude
+        // 1. Full backup via avrdude
         let out_path = run_backup_with_timing(
             Some(&sim.uart1_port),
             Some(&backup_hex),
@@ -60,7 +62,7 @@ mod avrdude_tests {
         assert!(extract_bootloader_region(&dumped).is_none());
         assert_eq!(sim.worker.snapshot().bootloader_sha256, original_boot_sha);
 
-        // 2. Remplace la Flash par une autre image puis restaure le backup (Niveau 2 .meta.json)
+        // 2. Replace the Flash with another image, then restore the backup (Level 2 .meta.json)
         let other_fw = SimMemory::build_synthetic_app_image(82_000, "V00.11.91", 0xBB);
         sim.worker
             .load_app_image(
@@ -85,7 +87,7 @@ mod avrdude_tests {
         assert_eq!(sim.worker.snapshot().firmware.software_version, "V01.19.02");
         assert_eq!(sim.worker.snapshot().bootloader_sha256, original_boot_sha);
 
-        // 3. Securite Niveau 2 : refus si le SerialNumber de la borne ne correspond pas au .meta.json
+        // 3. Level 2 security: refuse if the charger's SerialNumber does not match the .meta.json
         sim.worker
             .set_identity(|id| id.serial_number = "999999".to_string());
         let err = run_flash_with_timing(
@@ -105,7 +107,7 @@ mod avrdude_tests {
     fn e2e_avrdude_install_custom_synthetic_6_steps() {
         let Some(_avrdude) = find_local_avrdude() else {
             eprintln!(
-                "[SKIP] avrdude >= 6.3 absent de l'environnement : test install-custom ignoré."
+                "[SKIP] avrdude >= 6.3 not available in this environment: install-custom test skipped."
             );
             return;
         };
@@ -155,14 +157,16 @@ mod avrdude_tests {
     #[test]
     fn e2e_avrdude_fault_rejections() {
         let Some(_avrdude) = find_local_avrdude() else {
-            eprintln!("[SKIP] avrdude >= 6.3 absent de l'environnement : test faults ignoré.");
+            eprintln!(
+                "[SKIP] avrdude >= 6.3 not available in this environment: faults test skipped."
+            );
             return;
         };
 
         let dir = temp_test_dir("faults");
         let sim = spawn_sim("V01.19.02", false, false, LifecycleTiming::fast_for_tests());
 
-        // 1. Etat borne != A (vehicule branche State:B) -> refus immediat
+        // 1. Charger state != A (vehicle plugged in, State:B) -> immediate refusal
         sim.worker.set_app_state('B');
         let err = run_backup_with_timing(
             Some(&sim.uart1_port),
@@ -174,7 +178,7 @@ mod avrdude_tests {
         assert!(err.to_string().contains("State:B"));
         sim.worker.set_app_state('A');
 
-        // 2. Rejet UpdateAuth: -> arret propre
+        // 2. UpdateAuth rejected: -> clean stop
         sim.worker.set_faults(|f| f.reject_update_auth = true);
         assert!(
             run_backup_with_timing(
@@ -187,7 +191,7 @@ mod avrdude_tests {
         );
         sim.worker.set_faults(|f| f.reject_update_auth = false);
 
-        // 3. Sauvegarde valide puis corruption Flash pendant ecriture -> avrdude doit echouer
+        // 3. Valid backup, then Flash corruption during write -> avrdude must fail
         let valid_backup = run_backup_with_timing(
             Some(&sim.uart1_port),
             Some(&dir.join("valid_backup.hex")),
@@ -199,7 +203,7 @@ mod avrdude_tests {
         let corrupt_fw = SimMemory::build_synthetic_app_image(82_000, "V01.19.02", 0xAA);
         let corrupt_hex = dir.join("to_write.hex");
         std::fs::write(&corrupt_hex, encode_intel_hex(&corrupt_fw).unwrap()).unwrap();
-        // Copie le .meta.json associe au backup pour autoriser l'ecriture Niveau 2
+        // Copy the .meta.json associated with the backup to allow the Level 2 write
         std::fs::copy(
             metadata_path_for(&valid_backup),
             metadata_path_for(&corrupt_hex),
@@ -220,7 +224,7 @@ mod avrdude_tests {
         );
         sim.worker.set_faults(|f| f.corrupt_flash_write = false);
 
-        // 4. Bootloader muet -> echec propre d'avrdude
+        // 4. Silent bootloader -> clean avrdude failure
         sim.worker.set_faults(|f| f.bootloader_silent = true);
         assert!(
             run_backup_with_timing(
@@ -234,7 +238,7 @@ mod avrdude_tests {
         );
         sim.worker.set_faults(|f| f.bootloader_silent = false);
 
-        // 5. Garde-fous install-custom : borne deja patchee (V00.11.91) puis version inconnue (V99.00.00)
+        // 5. install-custom safeguards: charger already patched (V00.11.91), then unknown version (V99.00.00)
         let (_, tgt_bytes, manifest) = build_synthetic_patch_fixture();
         sim.worker
             .load_app_image(
@@ -283,7 +287,7 @@ mod avrdude_tests {
             "install-custom must refuse unsupported firmware in non-interactive mode"
         );
 
-        // 6. Sous-commande locale run_patch (nominal + rejet source inconnue)
+        // 6. Local run_patch subcommand (nominal + unknown source rejection)
         let (src_bytes, tgt_bytes, manifest) = build_synthetic_patch_fixture();
         let src_hex = dir.join("local_src.hex");
         let out_hex = dir.join("local_out.hex");
@@ -355,7 +359,7 @@ mod avrdude_tests {
         assert_eq!(snap.bootloader_sha256, boot_sha_before);
         assert!(snap.firmware.is_custom);
 
-        // Verification directe de l'integrite du bootloader >= 0x3E000 (taille 8 Ko complétée par 0xFF)
+        // Direct integrity check of the bootloader >= 0x3E000 (8 KB size padded with 0xFF)
         let mut boot_bytes = read_intel_hex_file(boot_hex).unwrap();
         boot_bytes.resize(262_144, 0xFF);
         assert_eq!(
@@ -363,7 +367,7 @@ mod avrdude_tests {
             snap.bootloader_sha256
         );
 
-        // Niveau 1 (whitelist officielle sans .meta.json) : restauration vers original.hex officiel
+        // Level 1 (official whitelist without .meta.json): restore to the official original.hex
         run_flash_with_timing(
             orig_hex,
             Some(&port),

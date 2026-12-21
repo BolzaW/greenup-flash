@@ -21,7 +21,7 @@ use crate::i18n::{Lang, Messages};
 use crate::patch::PatchManifest;
 use crate::serial_client::list_serial_ports;
 
-/// Démarre l'assistant interactif à choix multiples (style Clonezilla) en FR ou EN.
+/// Starts the interactive multiple-choice wizard (Clonezilla style) in FR or EN.
 pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) -> Result<()> {
     if !std::io::stdin().is_terminal() {
         let mut cmd = Cli::command();
@@ -44,9 +44,9 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
             msg.menu_info.as_str(),
             msg.menu_backup.as_str(),
             msg.menu_flash.as_str(),
-            msg.menu_rescue.as_str(),
             msg.menu_patch.as_str(),
             msg.menu_update.as_str(),
+            msg.menu_rescue.as_str(),
             msg.menu_language.as_str(),
         ];
         let debug_idx = if debug_mode {
@@ -66,7 +66,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
             .interact()
             .context(msg.selection_cancelled.clone())?;
 
-        // Changement de langue à chaud avec nettoyage d'écran
+        // Hot language switch with screen clearing
         if selection == 7 {
             if let Some(new_lang) = prompt_language(&theme, lang, &msg)? {
                 lang = new_lang;
@@ -94,9 +94,9 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
             1 => wizard_info(&theme, manifests, &msg),
             2 => wizard_backup(&theme, &msg),
             3 => wizard_flash(&theme, &msg),
-            4 => wizard_rescue(&theme, &msg),
-            5 => wizard_patch(&theme, manifests, &msg),
-            6 => wizard_update(&theme, &msg),
+            4 => wizard_patch(&theme, manifests, &msg),
+            5 => wizard_update(&theme, &msg),
+            6 => wizard_rescue(&theme, &msg),
             _ => {
                 println!("{}", msg.goodbye);
                 return Ok(());
@@ -351,7 +351,7 @@ fn wizard_rescue(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
     run_rescue(
         &firmware_hex,
         Some(&port),
-        Duration::from_secs(60),
+        Duration::from_secs(120),
         None,
         false,
     )
@@ -473,15 +473,15 @@ fn prompt_hex_file(theme: &ColorfulTheme, prompt: &str, msg: &Messages) -> Resul
     }
 }
 
-/// Découvre les fichiers `.hex` présents dans le répertoire courant (`.`) et dans `./backups/`.
+/// Discovers `.hex` files in the current directory (`.`) and in `./backups/`.
 fn discover_hex_files() -> Vec<PathBuf> {
     let mut results = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
-    // 1. Répertoire courant
+    // 1. Current directory
     collect_hex_in_dir(Path::new("."), &mut results, &mut seen);
 
-    // 2. Répertoire backups/
+    // 2. backups/ directory
     collect_hex_in_dir(Path::new(DEFAULT_BACKUPS_DIR), &mut results, &mut seen);
 
     results

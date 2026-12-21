@@ -14,7 +14,7 @@ use crate::lifecycle::{BoardPhaseKind, SimBoard, SimBoardConfig};
 use crate::pty::PtyPair;
 use crate::stk500v2::{BootLeds, BootPort};
 
-/// Instantané observable de l'état de la carte simulée.
+/// Observable snapshot of the simulated board state.
 #[derive(Debug, Clone)]
 pub struct SimBoardSnapshot {
     pub phase: BoardPhaseKind,
@@ -31,9 +31,9 @@ enum WorkerMsg {
     SetMains(bool),
 }
 
-/// Contrôleur autonome d'un simulateur exposé sur un ou deux PTY POSIX (`UART1` + `UART0` optionnel).
+/// Standalone controller of a simulator exposed on one or two POSIX PTYs (`UART1` + optional `UART0`).
 ///
-/// Fonctionne avec ses propres threads OS (sans nécessiter de runtime Tokio chez l'appelant).
+/// Runs on its own OS threads (no Tokio runtime required on the caller's side).
 pub struct SimBoardWorker {
     pub board: Arc<Mutex<SimBoard>>,
     uart1_path: PathBuf,
@@ -42,7 +42,7 @@ pub struct SimBoardWorker {
     stop_flag: Arc<AtomicBool>,
     loop_thread: Option<std::thread::JoinHandle<()>>,
     reader_threads: Vec<std::thread::JoinHandle<()>>,
-    // Garde les PtyPair en vie jusqu'à l'arrêt pour préserver les liens symboliques
+    // Keeps the PtyPair values alive until shutdown to preserve the symbolic links
     #[cfg(unix)]
     _ptys: Vec<PtyPair>,
 }
@@ -262,7 +262,7 @@ fn spawn_raw_reader_thread(
     tx: mpsc::Sender<WorkerMsg>,
     stop_flag: Arc<AtomicBool>,
 ) -> std::thread::JoinHandle<()> {
-    // Passe le descripteur maitre en mode non-bloquant pour permettre l'arret propre et survivre a EIO entre sessions
+    // Sets the master descriptor to non-blocking mode to allow a clean shutdown and survive EIO between sessions
     let raw_fd = master_fd.as_raw_fd();
     unsafe {
         let flags = libc::fcntl(raw_fd, libc::F_GETFL);
@@ -288,7 +288,7 @@ fn spawn_raw_reader_thread(
                     std::thread::sleep(Duration::from_millis(2));
                 }
                 Err(e) if e.raw_os_error() == Some(libc::EIO) => {
-                    // Attendu sous Linux lorsqu'aucun processus n'a encore ouvert /dev/pts/N (ou entre SerialSession et avrdude)
+                    // Expected on Linux when no process has opened /dev/pts/N yet (or between SerialSession and avrdude)
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(_) => break,

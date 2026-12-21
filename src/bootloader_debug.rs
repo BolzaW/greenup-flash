@@ -30,7 +30,7 @@ const CMD_GET_PARAMETER: u8 = 0x03;
 const CMD_ENTER_PROGMODE_ISP: u8 = 0x10;
 const CMD_LEAVE_PROGMODE_ISP: u8 = 0x11;
 
-/// Construit une trame STK500v2 (AVR068) avec checksum XOR.
+/// Builds an STK500v2 (AVR068) frame with an XOR checksum.
 pub fn build_stk500v2_frame(seq: u8, body: &[u8]) -> Vec<u8> {
     let len = body.len() as u16;
     let mut frame = Vec::with_capacity(6 + body.len());
@@ -46,7 +46,7 @@ pub fn build_stk500v2_frame(seq: u8, body: &[u8]) -> Vec<u8> {
     frame
 }
 
-/// Parse une réponse STK500v2 brute et retourne `(seq, body, checksum_ok)`.
+/// Parses a raw STK500v2 response and returns `(seq, body, checksum_ok)`.
 pub fn parse_stk500v2_frame(raw: &[u8]) -> Option<(u8, Vec<u8>, bool)> {
     let start = raw.iter().position(|&b| b == STK_MESSAGE_START)?;
     let slice = &raw[start..];
@@ -68,8 +68,8 @@ pub fn parse_stk500v2_frame(raw: &[u8]) -> Option<(u8, Vec<u8>, bool)> {
     Some((seq, body, expected_cs == actual_cs))
 }
 
-/// Vérifie si un corps de trame STK500v2 correspond à une réponse valide à `CMD_SIGN_ON`
-/// et extrait la signature ASCII (ex: `"AVRISP_2"`).
+/// Checks whether an STK500v2 frame body is a valid response to `CMD_SIGN_ON`
+/// and extracts the ASCII signature (e.g. `"AVRISP_2"`).
 pub fn extract_sign_on_signature(body: &[u8]) -> Option<String> {
     if body.len() < 3 || body[0] != CMD_SIGN_ON || body[1] != 0x00 {
         return None;
@@ -85,11 +85,11 @@ pub fn extract_sign_on_signature(body: &[u8]) -> Option<String> {
     Some(sig)
 }
 
-/// Scrutation active au démarrage à froid : envoie `CMD_SIGN_ON` toutes les ~200 ms sur `port_name`
-/// afin d'accrocher le bootloader STK500v2 durant sa fenêtre de 5 s au boot (UART1).
+/// Active polling at cold start: sends `CMD_SIGN_ON` every ~200 ms on `port_name`
+/// to catch the STK500v2 bootloader during its 5 s boot window (UART1).
 ///
-/// Dès réception d'une réponse `AVRISP_2` valide (checksum OK), libère immédiatement le port série
-/// pour laisser `avrdude` prendre la main.
+/// As soon as a valid `AVRISP_2` response is received (checksum OK), immediately releases the serial port
+/// so that `avrdude` can take over.
 pub fn catch_bootloader_on_boot(port_name: &str, timeout: Duration) -> Result<String> {
     ensure_port_not_in_use(port_name)?;
 
@@ -151,7 +151,12 @@ fn open_raw_serial(port_name: &str) -> Result<Box<dyn SerialPort>> {
         .flow_control(FlowControl::None)
         .timeout(Duration::from_millis(200))
         .open()
-        .with_context(|| format!("Impossible d'ouvrir '{port_name}' ({ATMEGA_BAUD_RATE} 8N1)"))
+        .with_context(|| {
+            crate::i18n::msg()
+                .dbg_open_raw_fail
+                .replace("{port}", port_name)
+                .replace("{baud}", &ATMEGA_BAUD_RATE.to_string())
+        })
 }
 
 fn send_stk_and_dump(port: &mut Box<dyn SerialPort>, seq: &mut u8, label: &str, body: &[u8]) {
@@ -165,13 +170,18 @@ fn send_stk_and_dump(port: &mut Box<dyn SerialPort>, seq: &mut u8, label: &str, 
         hex::encode(&frame)
     );
     if let Err(e) = port.write_all(&frame).and_then(|_| port.flush()) {
-        eprintln!("  [!] Erreur TX : {e}");
+        eprintln!(
+            "{}",
+            crate::i18n::msg()
+                .dbg_tx_error
+                .replace("{err}", &e.to_string())
+        );
         return;
     }
 
     let rx = read_bytes_for(port, Duration::from_millis(800));
     if rx.is_empty() {
-        println!("  RX : <aucune réponse (timeout 800 ms)>");
+        println!("{}", crate::i18n::msg().dbg_rx_none);
         return;
     }
 
@@ -221,9 +231,14 @@ fn read_bytes_for(port: &mut Box<dyn SerialPort>, duration: Duration) -> Vec<u8>
 }
 
 fn probe_mode(port_name: &str) -> Result<()> {
-    println!("\n[*] Détection du mode actuel sur {port_name}...");
+    println!(
+        "{}",
+        crate::i18n::msg()
+            .dbg_detecting
+            .replace("{port}", port_name)
+    );
 
-    // 1. Test applicatif RaspberryPiModeOK + ping -> pong
+    // 1. Application test RaspberryPiModeOK + ping -> pong
     let app_pong = match SerialSession::open(port_name) {
         Ok(mut session) => {
             let _ = session.send_supervisor_handshake();
@@ -235,18 +250,23 @@ fn probe_mode(port_name: &str) -> Result<()> {
                 .unwrap_or(false)
         }
         Err(e) => {
-            eprintln!("  [!] Ouverture port échouée : {e}");
+            eprintln!(
+                "{}",
+                crate::i18n::msg()
+                    .dbg_open_failed
+                    .replace("{err}", &e.to_string())
+            );
             return Ok(());
         }
     };
 
     if app_pong {
-        println!("  [+] Mode détecté : FIRMWARE APPLICATIF (répond 'pong' à 'ping')");
+        println!("{}", crate::i18n::msg().dbg_mode_app);
         return Ok(());
     }
-    println!("  [-] Pas de réponse 'pong' au ping applicatif.");
+    println!("{}", crate::i18n::msg().dbg_no_pong);
 
-    // 2. Test bootloader STK500v2 CMD_SIGN_ON
+    // 2. STK500v2 bootloader test CMD_SIGN_ON
     let mut port = open_raw_serial(port_name)?;
     let frame = build_stk500v2_frame(1, &[CMD_SIGN_ON]);
     let _ = port.clear(serialport::ClearBuffer::Input);
@@ -261,15 +281,21 @@ fn probe_mode(port_name: &str) -> Result<()> {
             .map(|&b| if b.is_ascii_graphic() { b as char } else { '.' })
             .collect();
         println!(
-            "  [+] Mode détecté : BOOTLOADER STK500v2 ACTIF (checksum_ok={cs_ok}, signature='{ascii}')"
+            "{}",
+            crate::i18n::msg()
+                .dbg_mode_bootloader
+                .replace("{checksum_ok}", &cs_ok.to_string())
+                .replace("{signature}", &ascii)
         );
     } else if !rx.is_empty() {
         println!(
-            "  [?] Octets reçus mais format inconnu : {}",
-            hex::encode(&rx)
+            "{}",
+            crate::i18n::msg()
+                .dbg_unknown_bytes
+                .replace("{hex}", &hex::encode(&rx))
         );
     } else {
-        println!("  [!] Aucune réponse (ni applicatif, ni bootloader STK500v2).");
+        println!("{}", crate::i18n::msg().dbg_no_response);
     }
 
     Ok(())
@@ -278,40 +304,56 @@ fn probe_mode(port_name: &str) -> Result<()> {
 fn pulse_dtr_rts(port_name: &str, toggle_dtr: bool, toggle_rts: bool) -> Result<()> {
     let mut port = open_raw_serial(port_name)?;
     println!(
-        "[*] Impulsion lignes de contrôle sur {port_name} (DTR={toggle_dtr}, RTS={toggle_rts})..."
+        "{}",
+        crate::i18n::msg()
+            .dbg_pulse_start
+            .replace("{port}", port_name)
+            .replace("{dtr}", &toggle_dtr.to_string())
+            .replace("{rts}", &toggle_rts.to_string())
     );
 
     if toggle_dtr {
         port.write_data_terminal_ready(false)
-            .context("Échec DTR=false")?;
+            .context("DTR=false failed")?;
     }
     if toggle_rts {
         port.write_request_to_send(false)
-            .context("Échec RTS=false")?;
+            .context("RTS=false failed")?;
     }
     std::thread::sleep(Duration::from_millis(120));
 
     if toggle_dtr {
         port.write_data_terminal_ready(true)
-            .context("Échec DTR=true")?;
+            .context("DTR=true failed")?;
     }
     if toggle_rts {
-        port.write_request_to_send(true).context("Échec RTS=true")?;
+        port.write_request_to_send(true)
+            .context("RTS=true failed")?;
     }
     std::thread::sleep(Duration::from_millis(120));
 
     let rx = read_bytes_for(&mut port, Duration::from_millis(500));
     if !rx.is_empty() {
-        println!("  RX spontané après impulsion : {}", hex::encode(&rx));
+        println!(
+            "{}",
+            crate::i18n::msg()
+                .dbg_pulse_rx
+                .replace("{hex}", &hex::encode(&rx))
+        );
     } else {
-        println!("  Impulsion terminée (aucun octet spontané).");
+        println!("{}", crate::i18n::msg().dbg_pulse_done);
     }
     Ok(())
 }
 
 fn test_avrdude_signature(port_name: &str, programmer: &str) -> Result<()> {
     let runner = AvrdudeRunner::locate_and_verify(None)?;
-    println!("\n[*] Test avrdude -c {programmer} (lecture signature seule, logs en direct)...");
+    println!(
+        "{}",
+        crate::i18n::msg()
+            .dbg_avrdude_test
+            .replace("{programmer}", programmer)
+    );
     let mut args: Vec<OsString> = Vec::new();
     if let Some(conf) = &runner.config_path {
         args.push(OsString::from("-C"));
@@ -334,7 +376,7 @@ fn test_avrdude_signature(port_name: &str, programmer: &str) -> Result<()> {
     }
 
     let (status, _, _) =
-        run_command_streaming(&runner.binary, &args).context("Échec exécution avrdude")?;
+        run_command_streaming(&runner.binary, &args).context("failed to run avrdude")?;
     println!("\n  Exit code : {:?}", status.code());
     Ok(())
 }
@@ -342,20 +384,31 @@ fn test_avrdude_signature(port_name: &str, programmer: &str) -> Result<()> {
 fn extract_bootloader_from_board(port_name: &str) -> Result<()> {
     let avrdude = AvrdudeRunner::locate_and_verify(None)?;
 
-    println!("[*] Connexion à la borne sur {port_name} pour armer le bootloader...");
+    println!(
+        "{}",
+        crate::i18n::msg()
+            .dbg_connecting
+            .replace("{port}", port_name)
+    );
     let mut session = SerialSession::open(port_name)?;
     let info = session.probe_board_info()?;
     if !info.is_idle_state_a() {
-        let state = info.state.as_deref().unwrap_or("<inconnu>");
+        let state = info
+            .state
+            .as_deref()
+            .unwrap_or(&crate::i18n::msg().unknown_value);
         bail!(
-            "Extraction refusée : la borne n'est pas au repos (State:{state} au lieu de State:A)."
+            "{}",
+            crate::i18n::msg()
+                .dbg_extract_refused
+                .replace("{state}", state)
         );
     }
     let auth_code = compute_update_auth(&info.to_auth_identity()?)?;
     session.arm_bootloader(&auth_code)?;
     drop(session);
 
-    println!("[*] Attente du chargement du bootloader (9 s)...");
+    println!("{}", crate::i18n::msg().dbg_waiting_bootloader);
     std::thread::sleep(Duration::from_secs(9));
 
     let ts = Local::now().format("%Y%m%d_%H%M%S");
@@ -371,9 +424,11 @@ fn extract_bootloader_from_board(port_name: &str) -> Result<()> {
 
     let Some(boot_bytes) = extract_bootloader_region(&full_flash) else {
         bail!(
-            "Aucune donnée bootloader trouvée à partir de 0x{ATMEGA2560_BOOTLOADER_OFFSET:05X} \
-             (taille dump : {} octets).",
-            full_flash.len()
+            "{}",
+            crate::i18n::msg()
+                .dbg_no_bootloader_data
+                .replace("{offset}", &format!("{ATMEGA2560_BOOTLOADER_OFFSET:05X}"))
+                .replace("{size}", &full_flash.len().to_string())
         );
     };
 
@@ -386,11 +441,17 @@ fn extract_bootloader_from_board(port_name: &str) -> Result<()> {
     std::fs::write(&hex_path, boot_hex)?;
     std::fs::write(&bin_path, boot_bytes)?;
 
-    println!("[+] Bootloader extrait avec succès !");
+    println!("{}", crate::i18n::msg().dbg_extract_ok);
     println!(
-        "    - Plage   : 0x{ATMEGA2560_BOOTLOADER_OFFSET:05X}..0x{:05X} ({} octets)",
-        ATMEGA2560_BOOTLOADER_OFFSET + boot_bytes.len(),
-        boot_bytes.len()
+        "{}",
+        crate::i18n::msg()
+            .dbg_extract_range
+            .replace("{start}", &format!("{ATMEGA2560_BOOTLOADER_OFFSET:05X}"))
+            .replace(
+                "{end}",
+                &format!("{:05X}", ATMEGA2560_BOOTLOADER_OFFSET + boot_bytes.len())
+            )
+            .replace("{size}", &boot_bytes.len().to_string())
     );
     println!("    - SHA-256 : {}", sha256_hex(boot_bytes));
     println!("    - HEX     : {}", hex_path.display());
@@ -398,7 +459,7 @@ fn extract_bootloader_from_board(port_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Menu interactif de diagnostic bootloader STK500v2.
+/// Interactive STK500v2 bootloader diagnostic menu.
 pub fn run_debug_menu(port_name: &str) -> Result<()> {
     let theme = ColorfulTheme {
         prompt_prefix: style(String::new()),
@@ -416,25 +477,31 @@ pub fn run_debug_menu(port_name: &str) -> Result<()> {
     loop {
         println!();
         println!("==============================================================");
-        println!("  [DEBUG] Diagnostic Bootloader STK500v2 — Port : {port_name}");
+        println!(
+            "{}",
+            crate::i18n::msg()
+                .dbg_menu_title
+                .replace("{port}", port_name)
+        );
         println!("==============================================================");
         println!();
 
+        let m = crate::i18n::msg();
         let items = [
-            "1. Détecter le mode actuel (ping applicatif + CMD_SIGN_ON)",
-            "2. Envoyer CMD_SIGN_ON (0x01)",
-            "3. Envoyer CMD_GET_PARAMETER (HW_VER, SW_MAJOR, SW_MINOR, VTARGET)",
-            "4. Envoyer CMD_ENTER_PROGMODE_ISP (0x10)",
-            "5. Envoyer CMD_LEAVE_PROGMODE_ISP (0x11) seul",
-            "6. Séquence complète : SIGN_ON -> ENTER_PROGMODE -> LEAVE_PROGMODE",
-            "7. Impulsion DTR + RTS (reset matériel type wiring)",
-            "8. Impulsion DTR seul",
-            "9. Impulsion RTS seul",
-            "10. Test avrdude -c stk500v2 (lecture signature, SANS DTR/RTS)",
-            "11. Test avrdude -c wiring (lecture signature, AVEC DTR/RTS)",
-            "12. Test ping applicatif seul (ping -> pong)",
-            "13. Extraire le bootloader (0x3E000..0x3FFFF) en .hex et .bin",
-            "← Retour",
+            m.dbg_item_detect.as_str(),
+            m.dbg_item_sign_on.as_str(),
+            m.dbg_item_get_param.as_str(),
+            m.dbg_item_enter_prog.as_str(),
+            m.dbg_item_leave_prog.as_str(),
+            m.dbg_item_full_seq.as_str(),
+            m.dbg_item_pulse_both.as_str(),
+            m.dbg_item_pulse_dtr.as_str(),
+            m.dbg_item_pulse_rts.as_str(),
+            m.dbg_item_avrdude_stk.as_str(),
+            m.dbg_item_avrdude_wiring.as_str(),
+            m.dbg_item_ping.as_str(),
+            m.dbg_item_extract.as_str(),
+            m.dbg_item_back.as_str(),
         ];
 
         let choice = Select::with_theme(&theme)
@@ -529,9 +596,17 @@ pub fn run_debug_menu(port_name: &str) -> Result<()> {
                         matches!(ev, ProtocolEvent::Pong).then_some(true)
                     })?
                     .unwrap_or(false);
+                let m = crate::i18n::msg();
                 println!(
-                    "  Résultat ping applicatif : {}",
-                    if ok { "pong (OK)" } else { "timeout" }
+                    "{}",
+                    m.dbg_ping_result.replace(
+                        "{result}",
+                        if ok {
+                            &m.dbg_ping_ok
+                        } else {
+                            &m.dbg_ping_timeout
+                        }
+                    )
                 );
                 Ok(())
             }
@@ -540,12 +615,17 @@ pub fn run_debug_menu(port_name: &str) -> Result<()> {
         };
 
         if let Err(e) = res {
-            eprintln!("[!] Erreur : {e:#}");
+            eprintln!(
+                "{}",
+                crate::i18n::msg()
+                    .dbg_error
+                    .replace("{err}", &format!("{e:#}"))
+            );
         }
 
         println!();
         let _: String = Input::with_theme(&theme)
-            .with_prompt("Appuyez sur Entrée pour continuer")
+            .with_prompt(crate::i18n::msg().dbg_press_enter.as_str())
             .allow_empty(true)
             .interact_text()
             .unwrap_or_default();
