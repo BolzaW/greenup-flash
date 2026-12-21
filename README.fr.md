@@ -170,7 +170,7 @@ Pour les contributeurs et toute personne souhaitant compiler depuis les sources.
 
 - **Rust** (édition 2024, `rustc >= 1.85`)
 - **`avrdude` >= 6.3** dans le `PATH` (ou fourni via `--avrdude-path`) pour dialoguer avec une vraie borne
-- Les crates protocolaires (`greenup-protocol`, `greenup-driver`) sont récupérées automatiquement par Cargo depuis [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.3.0`).
+- Les crates protocolaires (`greenup-protocol`, `greenup-driver`) sont récupérées automatiquement par Cargo depuis [`BolzaW/greenup-link`](https://github.com/BolzaW/greenup-link) (`v2.4.0`).
 
 ### Compiler & exécuter
 
