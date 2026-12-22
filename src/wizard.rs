@@ -20,6 +20,7 @@ use crate::commands::{
 use crate::i18n::{Lang, Messages};
 use crate::patch::PatchManifest;
 use crate::serial_client::list_serial_ports;
+use crate::update_check::{UpdateCheckStatus, check_for_update};
 
 /// Starts the interactive multiple-choice wizard (Clonezilla style) in FR or EN.
 pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) -> Result<()> {
@@ -33,9 +34,10 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
     let theme = make_theme();
     let mut lang = initial_lang;
     let mut msg = Messages::load(lang);
+    let update_status = check_for_update();
 
     let _ = Term::stdout().clear_screen();
-    print_banner(manifests, &msg);
+    print_banner(manifests, &msg, &update_status);
 
     loop {
         println!();
@@ -75,7 +77,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
                 crate::i18n::set_lang(lang);
                 msg = Messages::load(lang);
                 let _ = Term::stdout().clear_screen();
-                print_banner(manifests, &msg);
+                print_banner(manifests, &msg, &update_status);
             }
             continue;
         }
@@ -86,7 +88,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
                 let _ = bootloader_debug::run_debug_menu(&port);
             }
             let _ = Term::stdout().clear_screen();
-            print_banner(manifests, &msg);
+            print_banner(manifests, &msg, &update_status);
             continue;
         }
 
@@ -132,7 +134,7 @@ fn make_theme() -> ColorfulTheme {
     }
 }
 
-fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
+fn print_banner(manifests: &[PatchManifest], msg: &Messages, update_status: &UpdateCheckStatus) {
     let bolt_lines = [
         "     ▄▄█▀     ",
         "   ▄██▀       ",
@@ -208,6 +210,15 @@ fn print_banner(manifests: &[PatchManifest], msg: &Messages) {
         AvrdudeStatus::UnknownVersion { .. } => {
             println!("  \x1b[33m{}\x1b[0m", msg.banner_avrdude_unknown);
         }
+    }
+
+    if let UpdateCheckStatus::UpdateAvailable { latest, url } = update_status {
+        let line = msg
+            .banner_update_available
+            .replace("{latest}", latest)
+            .replace("{current}", env!("CARGO_PKG_VERSION"))
+            .replace("{url}", url);
+        println!("  \x1b[33m{line}\x1b[0m");
     }
 
     println!("==============================================================");

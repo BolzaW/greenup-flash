@@ -12,6 +12,7 @@
   "banner_avrdude_too_old": "avrdude: VERSION TOO OLD (v{version}, >= {min} required) — backup/install-custom/flash blocked",
   "banner_avrdude_missing": "avrdude: NOT FOUND — backup/install-custom/flash blocked ({reason})",
   "banner_avrdude_unknown": "avrdude: detected (unrecognized version)",
+  "banner_update_available": "Update available: v{latest} (current: v{current}) — {url}",
 
   "main_prompt": "What would you like to do? (↑/↓ arrows then Enter)",
   "menu_install_custom": "Install custom firmware: reads firmware, updates if needed, patches & flashes station (install-custom)",

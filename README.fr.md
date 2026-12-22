@@ -39,6 +39,7 @@ En plus de cela, il permet d'appliquer un **patch correctif sur le code original
 - **Sauvegarde automatique horodatée** : Chaque opération `install-custom` crée au préalable un dump de la Flash d'origine dans un dossier local `backups/`, accompagné d'un reçu lié à votre borne.
 - **Sécurité matérielle & OS** : Refus d'entrer en bootloader si la borne n'est pas au repos (`State:A`, véhicule débranché) et, sous Linux, détection de tout service déjà en train d'utiliser le port série (`greenup-link`, stack Java) pour éviter les collisions.
 - **Assistant interactif bilingue (FR / EN)** : Lancez `greenup-flash` sans argument pour obtenir un menu guidé, ou utilisez les sous-commandes CLI directes.
+- **Vérification silencieuse des mises à jour (assistant)** : Au démarrage, l'assistant interactif vérifie sur GitHub si une version plus récente est disponible et affiche une ligne dédiée le cas échéant (totalement silencieux hors-ligne ou à jour).
 
 ---
 
