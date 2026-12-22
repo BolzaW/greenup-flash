@@ -117,8 +117,17 @@ impl SimBoard {
             ))
         };
 
+        let mut memory = SimMemory::new();
+        memory.write_eeprom_identity(
+            &config.identity.reference,
+            &config.identity.serial_number,
+            &config.initial_firmware.software_version,
+            &config.identity.hardware_version,
+            &config.identity.week_year_production,
+        );
+
         Self {
-            memory: SimMemory::new(),
+            memory,
             identity: config.identity,
             fallback_firmware: config.initial_firmware,
             catalog,
