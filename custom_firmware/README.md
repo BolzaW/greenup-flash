@@ -1,7 +1,7 @@
 # Custom Firmware SDK (`custom_firmware/`)
 
 > [!WARNING]
-> **Developers & Advanced Users Only:** This build pipeline is strictly intended for developers and experienced users who fully understand AVR/embedded low-level patching, either to **audit how the official custom firmware (`V00.11.91`) is built** or to **create a new custom firmware variant**.
+> **Developers & Advanced Users Only:** This build pipeline is strictly intended for developers and experienced users who fully understand AVR/embedded low-level patching, either to **audit how the official custom firmware (`V00.11.92`) is built** or to **create a new custom firmware variant**.
 > Flashing a buggy or improperly linked firmware onto a 230 V / 32 A EVSE can **brick the station** or **cause hardware damage**.
 > **If you only want to flash your charging station**, you do not need anything in this folder — simply use the standard `greenup-flash` tool as described in the [main README](../README.md).
 
@@ -29,14 +29,15 @@ custom_firmware/
 ├── README.md
 ├── .gitignore
 ├── patches/
-│   ├── v01_19_02_to_v00_11_91/      # Current custom firmware (with SRAM heap isolation)
+│   ├── v01_19_02_to_v00_11_92/      # Current custom firmware (30 s TIC signal-loss SRAM reset + SRAM heap isolation)
 │   │   ├── patch.json               # Declarative spec (hashes, hooks, slots, symbols)
 │   │   ├── avr6_custom.xn           # Surgical ATmega2560 linker script
 │   │   └── src/
 │   │       ├── custom_state.h       # Custom variables in isolated SRAM (0x1398..0x13FF)
 │   │       ├── tic_patch.cpp        # In-place Linky TIC parser (.patched_tic)
 │   │       └── custom_commands.cpp  # Custom command handlers, 0.1 A PWM, telemetry (.custom_text)
-│   └── v01_19_02_to_v00_11_90/      # Legacy custom firmware (kept for reproducibility & upgrade diff)
+│   ├── v01_19_02_to_v00_11_91/      # Previous custom firmware (kept for reproducibility & trampoline diff)
+│   └── v01_19_02_to_v00_11_90/      # Legacy custom firmware (kept for reproducibility)
 └── tools/
     ├── ihex.py                      # Intel HEX decoder and shared helpers
     ├── gen_base_asm.py              # Generates build/<patch>/base_firmware.S on the fly
@@ -53,23 +54,23 @@ custom_firmware/
 From the repository root (`greenup-flash`):
 
 ```bash
-# Build V00.11.91 from your official V01.19.02 dump and run the full integrity audit
+# Build V00.11.92 from your official V01.19.02 dump and run the full integrity audit
 python custom_firmware/tools/build.py \
-  --patch v01_19_02_to_v00_11_91 \
+  --patch v01_19_02_to_v00_11_92 \
   --ref /path/to/FirmwareBoardA-V01_19_02.hex
 
 # Build + regenerate the differential JSON manifest used by greenup-flash
 python custom_firmware/tools/build.py \
-  --patch v01_19_02_to_v00_11_91 \
+  --patch v01_19_02_to_v00_11_92 \
   --ref /path/to/FirmwareBoardA-V01_19_02.hex \
-  --export patches/patch_v01_19_02_to_v00_11_91.json
+  --export patches/patch_v01_19_02_to_v00_11_92.json
 
-# Export the direct upgrade manifest V00.11.90 -> V00.11.91 (after building both)
+# Export the direct trampoline upgrade manifest V00.11.91 -> V00.11.92 (after building both)
 python custom_firmware/tools/export_patch.py \
-  --patch v01_19_02_to_v00_11_91 \
-  --ref custom_firmware/build/v01_19_02_to_v00_11_90/firmware_v001190.hex \
-  --tgt custom_firmware/build/v01_19_02_to_v00_11_91/firmware_v001191.hex \
-  --out patches/patch_v00_11_90_to_v00_11_91.json
+  --patch v01_19_02_to_v00_11_92 \
+  --ref custom_firmware/build/v01_19_02_to_v00_11_91/firmware_v001191.hex \
+  --tgt custom_firmware/build/v01_19_02_to_v00_11_92/firmware_v001192.hex \
+  --out patches/patch_v00_11_91_to_v00_11_92.json
 ```
 
 ### Toolchain Prerequisites
@@ -80,14 +81,14 @@ python custom_firmware/tools/export_patch.py \
 
 ## Creating a New Custom Firmware Version
 
-You can build your own custom firmware variant (e.g. adding a bug fix, tweaking behavior, or adding new C++ modules) without touching the reference `v01_19_02_to_v00_11_91` patch.
+You can build your own custom firmware variant (e.g. adding a bug fix, tweaking behavior, or adding new C++ modules) without touching the reference `v01_19_02_to_v00_11_92` patch.
 
 ### 1. Duplicate an existing patch directory
 
 Create a new folder under `custom_firmware/patches/` (for example, `v01_19_02_to_v00_12_00`):
 
 ```bash
-cp -r custom_firmware/patches/v01_19_02_to_v00_11_91 \
+cp -r custom_firmware/patches/v01_19_02_to_v00_11_92 \
       custom_firmware/patches/v01_19_02_to_v00_12_00
 ```
 

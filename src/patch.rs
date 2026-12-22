@@ -2,8 +2,8 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-const PATCH_011902_TO_001191: &str = include_str!("../patches/patch_v01_19_02_to_v00_11_91.json");
-const PATCH_001190_TO_001191: &str = include_str!("../patches/patch_v00_11_90_to_v00_11_91.json");
+const PATCH_011902_TO_001192: &str = include_str!("../patches/patch_v01_19_02_to_v00_11_92.json");
+const PATCH_001191_TO_001192: &str = include_str!("../patches/patch_v00_11_91_to_v00_11_92.json");
 
 #[derive(Debug, Error)]
 pub enum PatchError {
@@ -58,7 +58,7 @@ pub struct PatchManifest {
 impl PatchManifest {
     /// Loads all patch manifests embedded in the binary.
     pub fn embedded_all() -> Result<Vec<Self>, PatchError> {
-        let raw_manifests = [PATCH_011902_TO_001191, PATCH_001190_TO_001191];
+        let raw_manifests = [PATCH_011902_TO_001192, PATCH_001191_TO_001192];
         raw_manifests
             .into_iter()
             .map(|raw| Ok(serde_json::from_str(raw)?))
@@ -168,12 +168,18 @@ mod tests {
         for manifest in &manifests {
             assert_eq!(manifest.format_version, 1);
             assert_eq!(manifest.mcu, "atmega2560");
-            assert_eq!(manifest.target_version, "001191");
+            assert_eq!(manifest.target_version, "001192");
             assert_eq!(manifest.segment_count, manifest.segments.len());
             manifest
                 .validate_structure()
                 .expect("all segments must have valid hex and matching lengths");
         }
+
+        // Direct patch (011902 -> 001192) and trampoline (001191 -> 001192) must target the exact same binary
+        assert_eq!(manifests[0].source_version, "011902");
+        assert_eq!(manifests[1].source_version, "001191");
+        assert_eq!(manifests[0].target_size, manifests[1].target_size);
+        assert_eq!(manifests[0].target_sha256, manifests[1].target_sha256);
     }
 
     #[test]
@@ -189,7 +195,7 @@ mod tests {
             source_version: "011902".into(),
             source_size: 32,
             source_sha256: sha256_hex(&src),
-            target_version: "001191".into(),
+            target_version: "001192".into(),
             target_size: 32,
             target_sha256: sha256_hex(&expected_tgt),
             segment_count: 1,

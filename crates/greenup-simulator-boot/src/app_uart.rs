@@ -134,6 +134,18 @@ pub fn builtin_firmware_catalog() -> Vec<KnownFirmwareEntry> {
                 is_custom: true,
             },
         },
+        KnownFirmwareEntry {
+            size: 152_980,
+            sha256: "fcde2b63439742500a917b8a5926564d2e1db881069a180d9b1002c70c9223bd".into(),
+            profile: FirmwareProfile {
+                software_version: "V00.11.92".into(),
+                about: Some(
+                    "Custom FW patch V00.11.92 (based on official V01.19.02) | Author: BolzaW | https://github.com/BolzaW/greenup-flash"
+                        .into(),
+                ),
+                is_custom: true,
+            },
+        },
     ]
 }
 

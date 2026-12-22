@@ -65,9 +65,9 @@ pub fn build_synthetic_patch_fixture() -> (Vec<u8>, Vec<u8>, PatchManifest) {
     let src_bytes = SimMemory::build_synthetic_app_image(82_000, "V01.19.02", 0xAA);
     let mut tgt_bytes = src_bytes.clone();
 
-    let about = b"About:Custom FW patch V00.11.91 (based on official V01.19.02) | Author: Test\0";
+    let about = b"About:Custom FW patch V00.11.92 (based on official V01.19.02) | Author: Test\0";
     tgt_bytes[0x2000..0x2000 + about.len()].copy_from_slice(about);
-    let ver_patch = b"V00.11.91";
+    let ver_patch = b"V00.11.92";
     tgt_bytes[0x1000..0x1000 + ver_patch.len()].copy_from_slice(ver_patch);
 
     let src_sha = sha256_hex(&src_bytes);
@@ -79,7 +79,7 @@ pub fn build_synthetic_patch_fixture() -> (Vec<u8>, Vec<u8>, PatchManifest) {
         "source_version": "011902",
         "source_size": src_bytes.len(),
         "source_sha256": src_sha,
-        "target_version": "001191",
+        "target_version": "001192",
         "target_size": tgt_bytes.len(),
         "target_sha256": tgt_sha,
         "segment_count": 2,
