@@ -903,7 +903,8 @@ pub fn run_rescue_with_timing(
                 Ok(FirmwareTrust::Level2VerifiedBackup(meta)) => {
                     println!(
                         "{}",
-                        m.rescue_level2_eeprom_ok.replace("{sn}", &meta.serial_number)
+                        m.rescue_level2_eeprom_ok
+                            .replace("{sn}", &meta.serial_number)
                     );
                 }
                 Ok(FirmwareTrust::Level3UnverifiedExpert { size, sha256 }) => {
