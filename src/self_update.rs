@@ -32,6 +32,7 @@ pub fn current_artifact_suffix() -> Option<&'static str> {
         ("linux", "arm") => Some("linux-armv7-legacy"),
         ("windows", "x86_64") => Some("windows-x64"),
         ("windows", "x86") => Some("windows-x86"),
+        ("macos", "aarch64") => Some("macos-arm64"),
         _ => None,
     }
 }
@@ -106,6 +107,21 @@ fn sha256_bytes_hex(data: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// Checks whether `bytes` starts with a valid executable magic header for `target_os`
+/// (`MZ` on Windows, `\x7FELF` on Linux, Mach-O 64-bit / universal fat header on macOS).
+pub fn has_valid_executable_header(bytes: &[u8], target_os: &str) -> bool {
+    match target_os {
+        "windows" => bytes.starts_with(b"MZ"),
+        "linux" => bytes.starts_with(b"\x7FELF"),
+        "macos" => {
+            bytes.starts_with(&[0xCF, 0xFA, 0xED, 0xFE]) // MH_MAGIC_64 (little-endian)
+                || bytes.starts_with(&[0xFE, 0xED, 0xFA, 0xCF]) // MH_MAGIC_64 (big-endian)
+                || bytes.starts_with(&[0xCA, 0xFE, 0xBA, 0xBE]) // FAT_MAGIC (universal binary)
+        }
+        _ => true,
+    }
+}
+
 /// Verifies that extracted bytes match the target platform executable header and plausible size.
 pub fn validate_extracted_binary(bytes: &[u8]) -> Result<()> {
     let m = i18n::msg();
@@ -117,15 +133,7 @@ pub fn validate_extracted_binary(bytes: &[u8]) -> Result<()> {
         );
     }
 
-    let magic_ok = if cfg!(windows) {
-        bytes.starts_with(b"MZ")
-    } else if cfg!(target_os = "linux") {
-        bytes.starts_with(b"\x7FELF")
-    } else {
-        true
-    };
-
-    if !magic_ok {
+    if !has_valid_executable_header(bytes, std::env::consts::OS) {
         bail!("{}", m.self_update_invalid_binary_header);
     }
     Ok(())
@@ -476,6 +484,8 @@ mod tests {
             bin[1] = b'Z';
         } else if cfg!(target_os = "linux") {
             bin[0..4].copy_from_slice(b"\x7FELF");
+        } else if cfg!(target_os = "macos") {
+            bin[0..4].copy_from_slice(&[0xCF, 0xFA, 0xED, 0xFE]);
         }
         bin
     }
@@ -573,9 +583,22 @@ mod tests {
 
         let mut bad_header = vec![0x00u8; MIN_BINARY_SIZE + 100];
         bad_header[0] = b'X';
-        if cfg!(any(windows, target_os = "linux")) {
+        if cfg!(any(windows, target_os = "linux", target_os = "macos")) {
             assert!(validate_extracted_binary(&bad_header).is_err());
         }
+
+        assert!(has_valid_executable_header(b"\x7FELFxxxx", "linux"));
+        assert!(!has_valid_executable_header(b"MZxxxxxx", "linux"));
+        assert!(has_valid_executable_header(b"MZxxxxxx", "windows"));
+        assert!(has_valid_executable_header(
+            &[0xCF, 0xFA, 0xED, 0xFE, 0],
+            "macos"
+        ));
+        assert!(has_valid_executable_header(
+            &[0xCA, 0xFE, 0xBA, 0xBE, 0],
+            "macos"
+        ));
+        assert!(!has_valid_executable_header(b"\x7FELFxxxx", "macos"));
     }
 
     #[test]

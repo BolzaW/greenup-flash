@@ -305,6 +305,16 @@ pub fn resolve_avrdude_binary(explicit_path: Option<&Path>) -> Result<PathBuf> {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        for candidate in ["/opt/homebrew/bin/avrdude", "/usr/local/bin/avrdude"] {
+            let path = PathBuf::from(candidate);
+            if path.is_file() {
+                return Ok(path);
+            }
+        }
+    }
+
     Ok(PathBuf::from(bin_name))
 }
 

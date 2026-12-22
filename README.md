@@ -56,6 +56,7 @@ Pre-built binaries are published on the [**Releases page**](https://github.com/B
 | Linux x86_64 | `greenup-flash-<version>-linux-x86_64.zip` | Desktop / laptop |
 | Linux ARM 64-bit | `greenup-flash-<version>-linux-aarch64.zip` | Raspberry Pi 3/4/5, Pi Zero 2 W (64-bit OS) |
 | Linux ARMv7 (legacy) | `greenup-flash-<version>-linux-armv7-legacy.zip` | Older 32-bit Raspberry Pi OS (e.g. Legrand Communication Kit) |
+| macOS (Apple Silicon) | `greenup-flash-<version>-macos-arm64.zip` | Recent Macs (M1 / M2 / M3 / M4) |
 
 Each release also provides a `SHA256SUMS.txt` file so you can verify your download.
 
@@ -68,6 +69,16 @@ Each release also provides a `SHA256SUMS.txt` file so you can verify your downlo
   ```bash
   sudo apt install avrdude
   ```
+- **macOS (Apple Silicon):** install it with Homebrew (`greenup-flash` automatically checks `/opt/homebrew/bin/avrdude` and `/usr/local/bin/avrdude`):
+  ```bash
+  brew install avrdude
+  ```
+  If downloaded via a browser, macOS Gatekeeper quarantines unsigned binaries; remove the quarantine attribute once before the first launch:
+  ```bash
+  chmod +x ./greenup-flash
+  xattr -dr com.apple.quarantine ./greenup-flash
+  ```
+  *(Subsequent updates installed via `greenup-flash self-update` are not quarantined.)*
   You can also point to a custom location with `--avrdude-path <PATH>`.
 
 ### 3. Connect to the station

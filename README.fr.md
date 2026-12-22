@@ -56,6 +56,7 @@ Les binaires précompilés sont publiés sur la [**page Releases**](https://gith
 | Linux x86_64 | `greenup-flash-<version>-linux-x86_64.zip` | PC fixe / portable |
 | Linux ARM 64 bits | `greenup-flash-<version>-linux-aarch64.zip` | Raspberry Pi 3/4/5, Pi Zero 2 W (OS 64 bits) |
 | Linux ARMv7 (legacy) | `greenup-flash-<version>-linux-armv7-legacy.zip` | Anciens Raspberry Pi OS 32 bits (ex. Kit de Communication Legrand) |
+| macOS (Apple Silicon) | `greenup-flash-<version>-macos-arm64.zip` | Mac récents (M1 / M2 / M3 / M4) |
 
 Chaque release fournit aussi un fichier `SHA256SUMS.txt` pour vérifier votre téléchargement.
 
@@ -68,6 +69,16 @@ Chaque release fournit aussi un fichier `SHA256SUMS.txt` pour vérifier votre t�
   ```bash
   sudo apt install avrdude
   ```
+- **macOS (Apple Silicon) :** installez-le avec Homebrew (`greenup-flash` vérifie automatiquement `/opt/homebrew/bin/avrdude` et `/usr/local/bin/avrdude`) :
+  ```bash
+  brew install avrdude
+  ```
+  Si l'archive a été téléchargée via un navigateur, Gatekeeper place le binaire non signé en quarantaine ; retirez l'attribut une seule fois avant le premier lancement :
+  ```bash
+  chmod +x ./greenup-flash
+  xattr -dr com.apple.quarantine ./greenup-flash
+  ```
+  *(Les mises à jour installées ensuite via `greenup-flash self-update` ne sont pas mises en quarantaine.)*
   Vous pouvez aussi indiquer un emplacement personnalisé avec `--avrdude-path <CHEMIN>`.
 
 ### 3. Raccorder la borne
