@@ -96,6 +96,7 @@ pub struct Messages {
     pub banner_avrdude_too_old: String,
     pub banner_avrdude_missing: String,
     pub banner_avrdude_unknown: String,
+    pub banner_update_available: String,
 
     pub main_prompt: String,
     pub menu_install_custom: String,

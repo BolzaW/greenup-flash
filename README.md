@@ -39,6 +39,7 @@ On top of that, it can apply a **corrective patch on top of the original Legrand
 - **Automatic timestamped backups**: Every `install-custom` operation first dumps the original Flash into a local `backups/` folder, together with a receipt bound to your station.
 - **Hardware & OS safety**: Refuses to enter the bootloader unless the station is completely idle (`State:A`, vehicle unplugged) and, on Linux, detects any background service already using the serial port (`greenup-link`, Java stack) to prevent collisions.
 - **Bilingual Interactive Wizard (EN / FR)**: Launch `greenup-flash` with no arguments for a guided menu, or use the direct CLI subcommands.
+- **Silent update check (wizard)**: On startup, the interactive wizard checks GitHub for a newer release and displays a single line if one is available (completely silent when offline or up to date).
 
 ---
 

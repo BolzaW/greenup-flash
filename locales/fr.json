@@ -12,6 +12,7 @@
   "banner_avrdude_too_old": "avrdude : VERSION TROP ANCIENNE (v{version}, >= {min} requis) — backup/install-custom/flash bloqués",
   "banner_avrdude_missing": "avrdude : INTROUVABLE — backup/install-custom/flash bloqués ({reason})",
   "banner_avrdude_unknown": "avrdude : détecté (version non reconnue)",
+  "banner_update_available": "Mise à jour disponible : v{latest} (actuelle : v{current}) — {url}",
 
   "main_prompt": "Que souhaitez-vous faire ? (flèches ↑/↓ puis Entrée)",
   "menu_install_custom": "Installer le firmware custom : lit le firmware, met à jour si nécessaire, patch et flash la borne (install-custom)",
