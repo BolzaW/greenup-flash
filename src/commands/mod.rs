@@ -21,6 +21,7 @@ use crate::firmware_trust::{
 use crate::i18n::{self, Lang, Messages};
 use crate::intel_hex::{encode_intel_hex, read_intel_hex_file, strip_bootloader_and_trim_ff};
 use crate::patch::{PatchManifest, sha256_hex};
+use crate::self_update;
 use crate::serial_client::{BoardInfo, SerialSession, list_serial_ports};
 use crate::whitelist::find_whitelisted_official;
 use crate::wizard;
@@ -71,6 +72,7 @@ impl TimingConfig {
 }
 
 pub async fn run(cli: Cli) -> Result<()> {
+    self_update::cleanup_old_binary();
     let manifests = PatchManifest::embedded_all()?;
     let lang = cli.lang.unwrap_or_else(Lang::detect_system);
     i18n::set_lang(lang);
@@ -143,6 +145,7 @@ pub async fn run(cli: Cli) -> Result<()> {
             input_hex,
             output_hex,
         } => run_update(&input_hex, &output_hex),
+        Commands::SelfUpdate { check, force } => self_update::run_self_update(check, force),
         Commands::DebugBootloader { port } => {
             let target_port = resolve_target_port(port.as_deref())?;
             bootloader_debug::run_debug_menu(&target_port)

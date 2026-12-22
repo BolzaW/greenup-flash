@@ -71,11 +71,28 @@ impl BoardInfo {
     }
 }
 
+/// Returns `false` for macOS dial-in (`/dev/tty.*`) and system-only virtual ports so only
+/// usable call-out (`/dev/cu.*`) serial ports are listed in the interactive wizard.
+pub fn should_include_macos_port(port_name: &str) -> bool {
+    if port_name.starts_with("/dev/tty.") {
+        return false;
+    }
+    let lower = port_name.to_ascii_lowercase();
+    !(lower.contains("bluetooth-incoming-port") || lower.contains("debug-console"))
+}
+
 /// Lists the serial ports available on the OS with a readable description.
 pub fn list_serial_ports() -> Vec<DetectedPort> {
     let mut ports: Vec<DetectedPort> = serialport::available_ports()
         .unwrap_or_default()
         .into_iter()
+        .filter(|info| {
+            if cfg!(target_os = "macos") {
+                should_include_macos_port(&info.port_name)
+            } else {
+                true
+            }
+        })
         .map(|info| {
             let description = match info.port_type {
                 SerialPortType::UsbPort(usb) => {
@@ -459,10 +476,22 @@ fn find_processes_using_path(target: &std::path::Path) -> Vec<(u32, String)> {
     holders
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn macos_port_filter_keeps_callout_usb_ports_only() {
+        assert!(should_include_macos_port("/dev/cu.usbserial-1410"));
+        assert!(should_include_macos_port("/dev/cu.usbmodem1101"));
+        assert!(!should_include_macos_port("/dev/tty.usbserial-1410"));
+        assert!(!should_include_macos_port(
+            "/dev/cu.Bluetooth-Incoming-Port"
+        ));
+        assert!(!should_include_macos_port("/dev/cu.debug-console"));
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn port_in_use_check_ignores_nonexistent_device() {
         assert!(ensure_port_not_in_use("/dev/greenup_nonexistent_test_port").is_ok());
