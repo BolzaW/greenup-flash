@@ -60,6 +60,41 @@ impl SimMemory {
         self.flash[BOOTLOADER_OFFSET..BOOTLOADER_OFFSET + stub.len()].copy_from_slice(&stub);
     }
 
+    /// Writes the 33-byte Legrand board identity block into internal EEPROM (`0x0000..=0x0020`).
+    ///
+    /// Layout:
+    /// - `0x00..0x06` + NUL: `Reference` (6 ASCII digits)
+    /// - `0x07..0x0D` + NUL: `SerialNumber` (6 ASCII digits)
+    /// - `0x0E..0x14` + NUL: `SoftwareVersion` (6 ASCII digits, e.g. `"011902"`)
+    /// - `0x15..0x1B` + NUL: `HardwareVersion` (6 ASCII digits, e.g. `"020101"`)
+    /// - `0x1C..0x20` + NUL: `WeekYearProduction` (4 ASCII digits, e.g. `"1223"`)
+    pub fn write_eeprom_identity(
+        &mut self,
+        reference: &str,
+        serial_number: &str,
+        software_version: &str,
+        hardware_version: &str,
+        week_year_production: &str,
+    ) {
+        let write_digits = |dst: &mut [u8], src: &str, expected_len: usize| {
+            let digits: Vec<u8> = src.bytes().filter(|b| b.is_ascii_digit()).collect();
+            if digits.len() == expected_len {
+                dst[..expected_len].copy_from_slice(&digits);
+                dst[expected_len] = 0x00;
+            }
+        };
+        write_digits(&mut self.eeprom[0x00..0x07], reference, 6);
+        write_digits(&mut self.eeprom[0x07..0x0E], serial_number, 6);
+        write_digits(&mut self.eeprom[0x0E..0x15], software_version, 6);
+        write_digits(&mut self.eeprom[0x15..0x1C], hardware_version, 6);
+        write_digits(&mut self.eeprom[0x1C..0x21], week_year_production, 4);
+    }
+
+    /// Erases the entire internal EEPROM back to `0xFF` (simulates a wiped/blank EEPROM).
+    pub fn erase_eeprom(&mut self) {
+        self.eeprom.fill(0xFF);
+    }
+
     /// Loads an arbitrary Intel HEX file (application, bootloader, or combined image) into Flash.
     pub fn load_ihex_str(&mut self, content: &str) -> Result<usize, String> {
         let mut base_addr: usize = 0;

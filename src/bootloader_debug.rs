@@ -50,6 +50,31 @@ pub struct EepromBoardIdentity {
     pub week_year_production: Option<String>,
 }
 
+impl EepromBoardIdentity {
+    /// Converts the EEPROM identity into a `BoardInfo` suitable for `firmware_trust::resolve_trust_with_board`.
+    pub fn to_board_info(&self, port: &str) -> BoardInfo {
+        BoardInfo {
+            port: port.to_string(),
+            ping_ok: false,
+            software_version: self.software_version.clone(),
+            about: None,
+            hardware_version: self.hardware_version.clone(),
+            serial_number: self.serial_number.clone(),
+            reference: self.reference.clone(),
+            week_year_production: self.week_year_production.clone(),
+            state: None,
+            error_code: None,
+        }
+    }
+}
+
+/// Result of catching the STK500v2 bootloader at cold start in rescue mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RescueBootloaderCatch {
+    pub signature: String,
+    pub eeprom_identity: Option<EepromBoardIdentity>,
+}
+
 /// Builds an STK500v2 (AVR068) frame with an XOR checksum.
 pub fn build_stk500v2_frame(seq: u8, body: &[u8]) -> Vec<u8> {
     let len = body.len() as u16;
@@ -294,11 +319,16 @@ pub fn read_eeprom_bytes(
 }
 
 /// Active polling at cold start: sends `CMD_SIGN_ON` every ~200 ms on `port_name`
-/// to catch the STK500v2 bootloader during its 5 s boot window (UART1).
+/// to catch the STK500v2 bootloader during its 5 s boot window (UART1), then reads the
+/// 33-byte identity block (`0x0000..=0x0020`) from internal EEPROM while the bootloader
+/// session is already open.
 ///
-/// As soon as a valid `AVRISP_2` response is received (checksum OK), immediately releases the serial port
-/// so that `avrdude` can take over.
-pub fn catch_bootloader_on_boot(port_name: &str, timeout: Duration) -> Result<String> {
+/// Releases the serial port immediately afterwards so `avrdude` can take over.
+/// If the EEPROM is blank (`0xFF`) or unreadable, `eeprom_identity` is `None` rather than an error.
+pub fn catch_bootloader_and_read_identity(
+    port_name: &str,
+    timeout: Duration,
+) -> Result<RescueBootloaderCatch> {
     ensure_port_not_in_use(port_name)?;
 
     let sign_on = build_stk500v2_frame(1, &[CMD_SIGN_ON]);
@@ -335,8 +365,17 @@ pub fn catch_bootloader_on_boot(port_name: &str, timeout: Duration) -> Result<St
             if let Some((_, body, true)) = parse_stk500v2_frame(&rx)
                 && let Some(sig) = extract_sign_on_signature(&body)
             {
+                let mut seq: u8 = 2;
+                let eeprom_identity =
+                    match read_eeprom_bytes(p, &mut seq, 0, EEPROM_IDENTITY_LEN as u16) {
+                        Ok(bytes) => parse_eeprom_board_identity(&bytes),
+                        Err(_) => None,
+                    };
                 drop(port);
-                return Ok(sig);
+                return Ok(RescueBootloaderCatch {
+                    signature: sig,
+                    eeprom_identity,
+                });
             }
         }
     }
@@ -348,6 +387,29 @@ pub fn catch_bootloader_on_boot(port_name: &str, timeout: Duration) -> Result<St
             .replace("{port}", port_name)
             .replace("{secs}", &timeout.as_secs().to_string())
     )
+}
+
+/// Best-effort exit from an active STK500v2 bootloader (`CMD_LEAVE_PROGMODE_ISP`),
+/// used when rescue mode aborts after catching the bootloader (e.g. Level 2 hardware mismatch).
+pub fn leave_bootloader_best_effort(port_name: &str) {
+    if let Ok(mut port) = open_raw_serial(port_name) {
+        let mut seq: u8 = 1;
+        let _ = stk_exchange(
+            &mut port,
+            &mut seq,
+            &[CMD_LEAVE_PROGMODE_ISP, 0x01, 0x01],
+            Duration::from_millis(500),
+        );
+    }
+}
+
+/// Active polling at cold start: sends `CMD_SIGN_ON` every ~200 ms on `port_name`
+/// to catch the STK500v2 bootloader during its 5 s boot window (UART1).
+///
+/// As soon as a valid `AVRISP_2` response is received (checksum OK), immediately releases the serial port
+/// so that `avrdude` can take over.
+pub fn catch_bootloader_on_boot(port_name: &str, timeout: Duration) -> Result<String> {
+    catch_bootloader_and_read_identity(port_name, timeout).map(|c| c.signature)
 }
 
 fn open_raw_serial(port_name: &str) -> Result<Box<dyn SerialPort>> {

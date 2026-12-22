@@ -809,8 +809,8 @@ pub fn run_rescue_with_timing(
     );
 
     let prechecked_meta = precheck_firmware_before_connect(firmware_hex, &raw, allow_unverified)?;
-    let trust = resolve_trust_offline(&raw, prechecked_meta, allow_unverified)?;
-    match &trust {
+    let pre_trust = resolve_trust_offline(&raw, prechecked_meta.clone(), allow_unverified)?;
+    match &pre_trust {
         FirmwareTrust::Level1Whitelisted(official) => {
             println!(
                 "{}",
@@ -820,7 +820,7 @@ pub fn run_rescue_with_timing(
             );
         }
         FirmwareTrust::Level2VerifiedBackup(meta) => {
-            println!("{}", m.rescue_level2_ok);
+            println!("{}", m.rescue_level2_pending);
             println!(
                 "{}",
                 m.flash_level2_details
@@ -862,11 +862,79 @@ pub fn run_rescue_with_timing(
             .replace("{secs}", &timeout.as_secs().to_string())
     );
 
-    let sig = with_spinner(
+    let caught = with_spinner(
         &m.rescue_waiting_spinner.replace("{port}", &target_port),
-        || bootloader_debug::catch_bootloader_on_boot(&target_port, timeout),
+        || bootloader_debug::catch_bootloader_and_read_identity(&target_port, timeout),
     )?;
-    println!("{}", m.rescue_caught.replace("{sig}", &sig));
+    println!("{}", m.rescue_caught.replace("{sig}", &caught.signature));
+
+    if let Some(ref ee) = caught.eeprom_identity {
+        println!(
+            "{}",
+            m.rescue_eeprom_identity
+                .replace("{ref}", ee.reference.as_deref().unwrap_or(&m.unknown_value))
+                .replace(
+                    "{sn}",
+                    ee.serial_number.as_deref().unwrap_or(&m.unknown_value)
+                )
+                .replace(
+                    "{hw}",
+                    ee.hardware_version.as_deref().unwrap_or(&m.unknown_value)
+                )
+                .replace(
+                    "{fw}",
+                    ee.software_version.as_deref().unwrap_or(&m.unknown_value)
+                )
+                .replace(
+                    "{prod}",
+                    ee.week_year_production
+                        .as_deref()
+                        .unwrap_or(&m.unknown_value)
+                )
+        );
+    } else {
+        println!("{}", m.rescue_eeprom_unavailable);
+    }
+
+    if matches!(pre_trust, FirmwareTrust::Level2VerifiedBackup(_)) {
+        if let Some(ref ee) = caught.eeprom_identity {
+            let ee_board = ee.to_board_info(&target_port);
+            match resolve_trust_with_board(&raw, prechecked_meta, &ee_board, allow_unverified) {
+                Ok(FirmwareTrust::Level2VerifiedBackup(meta)) => {
+                    println!(
+                        "{}",
+                        m.rescue_level2_eeprom_ok.replace("{sn}", &meta.serial_number)
+                    );
+                }
+                Ok(FirmwareTrust::Level3UnverifiedExpert { size, sha256 }) => {
+                    println!(
+                        "{}",
+                        m.flash_level3_warn
+                            .replace("{size}", &size.to_string())
+                            .replace("{sha}", &sha256)
+                    );
+                    if !std::io::stdin().is_terminal() {
+                        bootloader_debug::leave_bootloader_best_effort(&target_port);
+                        bail!("{}", m.flash_level3_tty_required);
+                    }
+                    let confirmation: String = Input::new()
+                        .with_prompt(&m.flash_level3_prompt)
+                        .interact_text()?;
+                    if confirmation.trim() != "FLASH" {
+                        bootloader_debug::leave_bootloader_best_effort(&target_port);
+                        bail!("{}", m.flash_level3_aborted);
+                    }
+                }
+                Ok(FirmwareTrust::Level1Whitelisted(_)) => {}
+                Err(err) => {
+                    bootloader_debug::leave_bootloader_best_effort(&target_port);
+                    return Err(err);
+                }
+            }
+        } else {
+            println!("{}", m.rescue_level2_ok);
+        }
+    }
 
     println!("{}", m.flash_writing);
     avrdude.write_flash(&target_port, firmware_hex)?;
