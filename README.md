@@ -32,7 +32,7 @@ On top of that, it can apply a **corrective patch on top of the original Legrand
 
 ## 🎯 Key Features
 
-- **Corrective patch of the Legrand firmware**: Fixes the Linky TIC Standard decoding and adds new functions (`About?`, `TICInfo?` with 30 s signal-loss SRAM cache expiration, `TICMode`, `0.1 A` current setpoints, SRAM heap isolation). The full list of modified functions is explained in the [**feature overview**](docs/patches/v01_19_02_to_v00_11_92/FEATURES.md).
+- **Corrective patch of the Legrand firmware**: Fixes the Linky TIC Standard decoding and adds new functions (`About?`, `TICInfo?` with 30 s signal-loss SRAM cache expiration, `TICMode`, `SessionCount?`, `TotalEnergy?`, `0.1 A` current setpoints, SRAM heap isolation). The full list of modified functions is explained in the [**feature overview**](docs/patches/v01_19_02_to_v00_11_92/FEATURES.md).
 - **Zero proprietary code redistributed**: Open-source patches are embedded as differential JSON manifests and applied locally onto your own station dump.
 - **Double SHA-256 cryptographic lock**: Strict verification of the source firmware before patching **and** of the reconstructed binary before writing to Flash.
 - **Verified firmware only**: Every firmware written to the station is checked and controlled beforehand (known official versions, your own authenticated backups, structural sanity checks) to prevent flashing any potentially corrupted or malicious software. The bootloader is never touched.

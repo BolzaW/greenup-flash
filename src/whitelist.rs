@@ -57,8 +57,8 @@ pub const OFFICIAL_FIRMWARE_WHITELIST: &[OfficialFirmwareEntry] = &[
     },
     OfficialFirmwareEntry {
         version: "V00.11.92 (custom)",
-        size: 152_774,
-        sha256: "0e8705d1cc45af108d64f76a74d61d2b01579923f0d036513d8020591776dd68",
+        size: 152_980,
+        sha256: "fcde2b63439742500a917b8a5926564d2e1db881069a180d9b1002c70c9223bd",
     },
 ];
 

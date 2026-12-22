@@ -32,6 +32,8 @@
 #define G_TIC_LAST_FRAME_TS    (*(volatile uint32_t*)0x0C37)
 #define G_TIC_FRAME_SEEN       (*(volatile uint8_t*)0x0C3B)
 #define G_TIC_MODE_BAUD        (*(volatile uint8_t*)0x0C3C)
+#define G_TOTAL_ENERGY_WH      (*(volatile uint32_t*)0x0C61)
+#define G_SESSION_COUNT        (*(volatile uint32_t*)0x0C65)
 #define G_TIC_ENABLED          (*(volatile uint8_t*)0x0CAC)
 #define G_CP_DIRECT_REQ_0D8B   (*(volatile uint8_t*)0x0D8B)
 #define G_BOOTLOADER_ARM_VAL   (*(volatile uint8_t*)0x0D9C)
@@ -341,12 +343,16 @@ CUSTOM_STR(S_CRLF,       "\r\n");
 CUSTOM_STR(S_ABOUT_RESP, "About:Custom FW patch V00.11.92 (based on official V01.19.02) | Author: BolzaW | https://github.com/BolzaW/greenup-flash\r\n");
 CUSTOM_STR(S_DEFAULT,    "Default:");
 
-CUSTOM_STR(CMD_TICINF,   "TICInfo?");
-CUSTOM_STR(CMD_ABOUT,    "About?");
-CUSTOM_STR(CMD_TICMODE_Q,"TICMode?");
-CUSTOM_STR(CMD_TICMODE_S,"TICMode:");
-CUSTOM_STR(S_TICMODE_PFX,"TICMode:");
-CUSTOM_STR(S_TICMODE_NOK,"TICMode:NOK\r\n");
+CUSTOM_STR(CMD_TICINF,        "TICInfo?");
+CUSTOM_STR(CMD_ABOUT,         "About?");
+CUSTOM_STR(CMD_TICMODE_Q,     "TICMode?");
+CUSTOM_STR(CMD_TICMODE_S,     "TICMode:");
+CUSTOM_STR(CMD_SESSION_CNT_Q, "SessionCount?");
+CUSTOM_STR(CMD_TOTAL_NRJ_Q,   "TotalEnergy?");
+CUSTOM_STR(S_TICMODE_PFX,     "TICMode:");
+CUSTOM_STR(S_TICMODE_NOK,     "TICMode:NOK\r\n");
+CUSTOM_STR(S_SESSION_CNT_PFX, "SessionCount:");
+CUSTOM_STR(S_TOTAL_NRJ_PFX,   "TotalEnergy:");
 CUSTOM_STR(S_UPDATE_OK,  "UpdateCodeOK\r\n");
 CUSTOM_STR(S_UPDATE_NOK, "UpdateCodeNOK\r\n");
 CUSTOM_STR(S_CC_PFX,     "CC:");
@@ -842,6 +848,24 @@ void dispatch_custom_cmd(const ArduinoString* line) {
     if (cmd_is_exact(buf, len, pgm_get_far_address(CMD_TICMODE_Q))) {
         PRINT_FAR(S_TICMODE_PFX);
         s1_write((char)('0' + get_tic_mode()));
+        PRINT_FAR(S_CRLF);
+        return;
+    }
+
+    if (cmd_is_exact(buf, len, pgm_get_far_address(CMD_SESSION_CNT_Q))) {
+        uint32_t cnt = G_SESSION_COUNT;
+        if (cnt == 0xFFFFFFFFUL) cnt = 0UL;
+        PRINT_FAR(S_SESSION_CNT_PFX);
+        s1_print_u32(cnt);
+        PRINT_FAR(S_CRLF);
+        return;
+    }
+
+    if (cmd_is_exact(buf, len, pgm_get_far_address(CMD_TOTAL_NRJ_Q))) {
+        uint32_t wh = G_TOTAL_ENERGY_WH;
+        if (wh == 0xFFFFFFFFUL) wh = 0UL;
+        PRINT_FAR(S_TOTAL_NRJ_PFX);
+        s1_print_u32(wh);
         PRINT_FAR(S_CRLF);
         return;
     }

@@ -1,6 +1,6 @@
 {
   "name": "v01_19_02_to_v00_11_92",
-  "description": "Custom FW V00.11.92 on stock V01.19.02 (30 s TIC signal-loss SRAM cache expiration, SRAM heap isolation __malloc_heap_start=0x1400, Enedis Linky TIC 9600 bps fix, TICInfo?/TICMode:0..4/About?, 0.1 A CP PWM, local 5-digit UpdateAuth)",
+  "description": "Custom FW V00.11.92 on stock V01.19.02 (30 s TIC signal-loss SRAM cache expiration, SessionCount?/TotalEnergy? EEPROM lifetime counters, SRAM heap isolation __malloc_heap_start=0x1400, Enedis Linky TIC 9600 bps fix, TICInfo?/TICMode:0..4/About?, 0.1 A CP PWM, local 5-digit UpdateAuth)",
   "mcu": "atmega2560",
   "f_cpu": 16000000,
   "source": {
@@ -11,7 +11,7 @@
   },
   "target": {
     "version": "001192",
-    "expected_sha256": "0e8705d1cc45af108d64f76a74d61d2b01579923f0d036513d8020591776dd68",
+    "expected_sha256": "fcde2b63439742500a917b8a5926564d2e1db881069a180d9b1002c70c9223bd",
     "max_flash_end": "0x3C000"
   },
   "layout": {

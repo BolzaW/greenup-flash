@@ -32,7 +32,7 @@ En plus de cela, il permet d'appliquer un **patch correctif sur le code original
 
 ## 🎯 Fonctionnalités clés
 
-- **Patch correctif du logiciel Legrand** : Corrige le décodage TIC Standard du Linky et ajoute de nouvelles fonctions (`About?`, `TICInfo?` avec réinitialisation du cache SRAM après 30 s de perte du signal TIC, `TICMode`, consigne de courant au `0,1 A`, isolation mémoire SRAM). La liste complète des fonctions modifiées est détaillée dans la [**présentation des fonctionnalités**](docs/patches/v01_19_02_to_v00_11_92/FEATURES.md) (en anglais).
+- **Patch correctif du logiciel Legrand** : Corrige le décodage TIC Standard du Linky et ajoute de nouvelles fonctions (`About?`, `TICInfo?` avec réinitialisation du cache SRAM après 30 s de perte du signal TIC, `TICMode`, `SessionCount?`, `TotalEnergy?`, consigne de courant au `0,1 A`, isolation mémoire SRAM). La liste complète des fonctions modifiées est détaillée dans la [**présentation des fonctionnalités**](docs/patches/v01_19_02_to_v00_11_92/FEATURES.md) (en anglais).
 - **Zéro code propriétaire redistribué** : Les correctifs open-source sont embarqués sous forme de manifestes JSON différentiels, appliqués localement sur votre propre sauvegarde.
 - **Double verrou cryptographique SHA-256** : Vérification stricte du firmware source avant patch **et** du binaire reconstruit avant toute écriture en Flash.
 - **Uniquement des firmwares vérifiés** : Tout firmware écrit sur la borne est vérifié et contrôlé au préalable (versions officielles connues, vos propres sauvegardes authentifiées, contrôles de cohérence structurelle) afin d'éviter de flasher un logiciel potentiellement corrompu ou malveillant. Le bootloader n'est jamais modifié.

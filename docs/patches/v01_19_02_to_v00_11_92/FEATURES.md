@@ -2,7 +2,9 @@
 
 This guide provides a high-level, user-friendly overview of the features and fixes introduced by the custom patch **`V01.19.02` → `V00.11.92`** (also available as a direct differential trampoline upgrade from **`V00.11.91` → `V00.11.92`**) for the **Legrand Green'up Premium** charging station.
 
-> **What's new in `V00.11.92`:** **Automatic TIC signal-loss SRAM cache expiration (`30 s` grace window)** — if the Linky TIC signal is lost for any reason (unplugged wire, meter interruption, baudrate mismatch, EMI noise, or runtime mode switch), all cached TIC registers in SRAM are automatically re-initialized after **30 seconds** without a valid Enedis checksum-certified group, and `TICInfo?` cleanly transitions back to `TICInfo:AUCUN`. This prevents reporting stale power, voltage, or tariff values to `greenup-link`, while absorbing brief momentary signal glitches (`< 30 s`) without premature disconnect alerts or side effects on the station's native front-panel red LED indicator.
+> **What's new in `V00.11.92`:**
+> - **Lifetime EEPROM Counters over UART (`SessionCount?` & `TotalEnergy?`):** On-demand `Serial1` queries exposing the station's persistent lifetime charging-session count and cumulative energy odometer (in Wh), allowing supervisors like `greenup-link` to resynchronize their counters at startup without entering bootloader mode.
+> - **Automatic TIC signal-loss SRAM cache expiration (`30 s` grace window):** If the Linky TIC signal is lost for any reason (unplugged wire, meter interruption, baudrate mismatch, EMI noise, or runtime mode switch), all cached TIC registers in SRAM are automatically re-initialized after **30 seconds** without a valid Enedis checksum-certified group, and `TICInfo?` cleanly transitions back to `TICInfo:AUCUN`. This prevents reporting stale power, voltage, or tariff values to `greenup-link`, while absorbing brief momentary signal glitches (`< 30 s`) without premature disconnect alerts or side effects on the station's native front-panel red LED indicator.
 
 > For low-level memory maps, untouched electrical safety guarantees, C++ source code, and independent `avr-objdump` verification steps, see [`AUDIT.md`](./AUDIT.md).
 
@@ -150,6 +152,31 @@ and the Control Pilot PWM output is strictly clamped to the **IEC 61851-1 normat
 - **30-second overload debounce:** Requires a sustained `>= 125%` house-current overload for **30 continuous seconds** before asserting the overload load-shedding flag, preventing nuisance trips caused by short appliance startup spikes.
 - **Single-phase & three-phase support:** Computes available current accurately across `PREF`/`PCOUP`, `URMS1..3` (bounded to `180..260 V` with `230 V` fallback), `IRMS1..3`, and `SINSTS1..3`.
 - **Hardware-level SRAM heap isolation:** Dedicates `0x1398`–`0x13FF` (`104` bytes) after stock `.bss` to custom state and shifts `avr-libc`'s `__malloc_heap_start` to `0x1400`, guaranteeing zero heap/custom-state collision across multi-month uptimes.
+
+---
+
+## 6. Lifetime EEPROM Counters (`SessionCount?` & `TotalEnergy?`)
+
+### What it does
+Internally, the stock Legrand firmware persists two lifetime counters in the ATmega2560 EEPROM (`SessionCount` at `0x0105` and `TotalEnergy` in Wh at `0x0337`), neither of which is reset by a factory reset. On stock firmware, those counters are only accessible via Modbus RTU (RS485, unavailable when Linky TIC is active) or by dumping EEPROM in bootloader mode.
+
+`V00.11.92` exposes both counters on demand over the local `Serial1` UART interface as fast, read-only SRAM queries (zero EEPROM writes, zero unsolicited traffic), making it effortless for external supervisors (`greenup-link`, Home Assistant, EVCC) to resynchronize their lifetime counters on startup.
+
+### Usage
+```text
+# Total number of charging sessions started over the station's lifetime
+> SessionCount?
+< SessionCount:810
+
+# Cumulative lifetime energy delivered across completed sessions (in Wh)
+> TotalEnergy?
+< TotalEnergy:11746031
+```
+
+### Details & Notes
+- **Units:** `TotalEnergy?` returns an unsigned 32-bit integer in **Wh** (consistent with `EAST` / `BASE` / `HCHC` / `HCHP` in `TICInfo?` and Modbus register `0x5070`–`0x5071`).
+- **Update timing:** `SessionCount` increments when a charging session starts; `TotalEnergy` is consolidated by the stock firmware at the end of each completed charging session (read-only SRAM mirrors of EEPROM addresses `0x0105` and `0x0337`).
+- **Virgin-EEPROM safeguard:** On brand-new boards where EEPROM `0x0337` is still blank (`0xFFFFFFFF`), stock `setup()` leaves `0xFFFFFFFF` in SRAM `0x0C61`; `TotalEnergy?` (and `SessionCount?`) safely normalize `0xFFFFFFFF` to `0`.
 
 ---
 
