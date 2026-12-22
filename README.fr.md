@@ -39,7 +39,7 @@ En plus de cela, il permet d'appliquer un **patch correctif sur le code original
 - **Sauvegarde automatique horodatée** : Chaque opération `install-custom` crée au préalable un dump de la Flash d'origine dans un dossier local `backups/`, accompagné d'un reçu lié à votre borne.
 - **Sécurité matérielle & OS** : Refus d'entrer en bootloader si la borne n'est pas au repos (`State:A`, véhicule débranché) et, sous Linux, détection de tout service déjà en train d'utiliser le port série (`greenup-link`, stack Java) pour éviter les collisions.
 - **Assistant interactif bilingue (FR / EN)** : Lancez `greenup-flash` sans argument pour obtenir un menu guidé, ou utilisez les sous-commandes CLI directes.
-- **Vérification silencieuse des mises à jour (assistant)** : Au démarrage, l'assistant interactif vérifie sur GitHub si une version plus récente est disponible et affiche une ligne dédiée le cas échéant (totalement silencieux hors-ligne ou à jour).
+- **Vérification silencieuse & auto-mise à jour CLI** : Au démarrage, l'assistant interactif vérifie sur GitHub si une version plus récente est disponible et affiche une ligne dédiée le cas échéant (silencieux hors-ligne ou à jour). Lancez `greenup-flash self-update` pour télécharger, vérifier (SHA-256) et remplacer le binaire en place.
 
 ---
 
@@ -129,6 +129,7 @@ Toutes les actions de l'assistant sont aussi disponibles en sous-commandes direc
 | `restore-eeprom <FICHIER> [--rescue] [--allow-mismatch]` | Restaure une image EEPROM 4 Ko (`.eeprom.hex`, `.eep` ou `.bin`) en STK500v2 natif (écriture différentielle, backup de sécurité et vérification SHA-256). Voir [`docs/EEPROM.md`](docs/EEPROM.md) (en anglais). |
 | `patch <ENTREE.hex> <SORTIE.hex>` | Applique le patch custom en local sur un fichier officiel `V01.19.02`. |
 | `update <ENTREE.hex> <SORTIE.hex>` | Met à jour en local un fichier officiel `V01.17.77` / `V01.18.10` vers `V01.19.02`. |
+| `self-update [--check] [--force]` | Vérifie GitHub Releases et met à jour le binaire `greenup-flash` en place (vérifié via `SHA256SUMS.txt`). |
 
 Options courantes : `--port <PORT>` (ex. `COM3`, `/dev/ttyUSB0` ; auto-détecté si omis), `--avrdude-path <CHEMIN>` et `--lang <fr|en>`.
 
@@ -154,6 +155,10 @@ greenup-flash flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyU
 
 # Récupération d'urgence d'une borne bloquée (couper/remettre le disjoncteur à l'invite)
 greenup-flash rescue ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
+
+# Vérifier ou installer la dernière version de greenup-flash
+greenup-flash self-update --check
+greenup-flash self-update
 
 # Opérations hors-ligne (aucune borne nécessaire)
 greenup-flash update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex

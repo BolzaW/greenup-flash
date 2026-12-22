@@ -23,11 +23,19 @@ pub enum UpdateCheckStatus {
     Unavailable,
 }
 
-#[derive(Debug, Deserialize)]
-struct GithubRelease {
-    tag_name: String,
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct GithubAsset {
+    pub(crate) name: String,
+    pub(crate) browser_download_url: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct GithubRelease {
+    pub(crate) tag_name: String,
     #[serde(default)]
-    html_url: Option<String>,
+    pub(crate) html_url: Option<String>,
+    #[serde(default)]
+    pub(crate) assets: Vec<GithubAsset>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,35 +95,40 @@ pub fn check_for_update() -> UpdateCheckStatus {
     check_for_update_at(LATEST_RELEASE_API_URL, env!("CARGO_PKG_VERSION"))
 }
 
-/// Checks `api_url` for a newer release compared to `current_version`.
-pub fn check_for_update_at(api_url: &str, current_version: &str) -> UpdateCheckStatus {
+/// Fetches the latest GitHub release metadata from `api_url`.
+pub(crate) fn fetch_latest_release_at(
+    api_url: &str,
+    current_version: &str,
+    connect_timeout: Duration,
+    read_timeout: Duration,
+) -> std::result::Result<GithubRelease, String> {
     let agent = ureq::AgentBuilder::new()
-        .timeout_connect(CONNECT_TIMEOUT)
-        .timeout_read(READ_TIMEOUT)
-        .timeout_write(CONNECT_TIMEOUT)
+        .timeout_connect(connect_timeout)
+        .timeout_read(read_timeout)
+        .timeout_write(connect_timeout)
         .build();
 
     let user_agent = format!("greenup-flash/{current_version}");
-    let resp = match agent
+    let resp = agent
         .get(api_url)
         .set("User-Agent", &user_agent)
         .set("Accept", "application/vnd.github+json")
         .call()
-    {
-        Ok(r) => r,
-        Err(_) => return UpdateCheckStatus::Unavailable,
-    };
+        .map_err(|e| e.to_string())?;
 
-    let release: GithubRelease = match resp.into_json() {
-        Ok(r) => r,
-        Err(_) => return UpdateCheckStatus::Unavailable,
-    };
+    resp.into_json::<GithubRelease>().map_err(|e| e.to_string())
+}
+
+/// Checks `api_url` for a newer release compared to `current_version`.
+pub fn check_for_update_at(api_url: &str, current_version: &str) -> UpdateCheckStatus {
+    let release =
+        match fetch_latest_release_at(api_url, current_version, CONNECT_TIMEOUT, READ_TIMEOUT) {
+            Ok(r) => r,
+            Err(_) => return UpdateCheckStatus::Unavailable,
+        };
 
     let latest_tag = release.tag_name.trim();
-    let latest_display = latest_tag
-        .strip_prefix('v')
-        .or_else(|| latest_tag.strip_prefix('V'))
-        .unwrap_or(latest_tag);
+    let latest_display = strip_version_prefix(latest_tag);
 
     if is_newer_version(current_version, latest_display) {
         let url = release
@@ -132,6 +145,15 @@ pub fn check_for_update_at(api_url: &str, current_version: &str) -> UpdateCheckS
     } else {
         UpdateCheckStatus::Unavailable
     }
+}
+
+/// Strips a leading `v` or `V` prefix from a release tag string.
+pub fn strip_version_prefix(tag: &str) -> &str {
+    let trimmed = tag.trim();
+    trimmed
+        .strip_prefix('v')
+        .or_else(|| trimmed.strip_prefix('V'))
+        .unwrap_or(trimmed)
 }
 
 #[cfg(test)]

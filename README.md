@@ -39,7 +39,7 @@ On top of that, it can apply a **corrective patch on top of the original Legrand
 - **Automatic timestamped backups**: Every `install-custom` operation first dumps the original Flash into a local `backups/` folder, together with a receipt bound to your station.
 - **Hardware & OS safety**: Refuses to enter the bootloader unless the station is completely idle (`State:A`, vehicle unplugged) and, on Linux, detects any background service already using the serial port (`greenup-link`, Java stack) to prevent collisions.
 - **Bilingual Interactive Wizard (EN / FR)**: Launch `greenup-flash` with no arguments for a guided menu, or use the direct CLI subcommands.
-- **Silent update check (wizard)**: On startup, the interactive wizard checks GitHub for a newer release and displays a single line if one is available (completely silent when offline or up to date).
+- **Silent update check & CLI self-update**: On startup, the interactive wizard checks GitHub for a newer release and displays a single line if one is available (silent when offline or up to date). Run `greenup-flash self-update` to download, SHA-256 verify, and replace the binary in place.
 
 ---
 
@@ -129,6 +129,7 @@ All wizard actions are also available as direct subcommands (handy for scripts o
 | `restore-eeprom <FILE> [--rescue] [--allow-mismatch]` | Restore a 4 KB EEPROM image (`.eeprom.hex`, `.eep`, or `.bin`) using native STK500v2 diff-only writes with pre-restore backup and SHA-256 readback verification. See [`docs/EEPROM.md`](docs/EEPROM.md). |
 | `patch <INPUT.hex> <OUTPUT.hex>` | Apply the custom patch locally on an official `V01.19.02` file. |
 | `update <INPUT.hex> <OUTPUT.hex>` | Update an official `V01.17.77` / `V01.18.10` file to `V01.19.02` locally. |
+| `self-update [--check] [--force]` | Check GitHub Releases and update the `greenup-flash` binary in place (SHA-256 verified against `SHA256SUMS.txt`). |
 
 Common options: `--port <PORT>` (e.g. `COM3`, `/dev/ttyUSB0`; auto-detected if omitted), `--avrdude-path <PATH>`, and `--lang <fr|en>`.
 
@@ -154,6 +155,10 @@ greenup-flash flash ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyU
 
 # Emergency recovery of a bricked station (power-cycle breaker when prompted)
 greenup-flash rescue ./backups/backup_011902_YYYYMMDD_HHMMSS.hex --port /dev/ttyUSB0
+
+# Check for or install the latest greenup-flash release
+greenup-flash self-update --check
+greenup-flash self-update
 
 # Offline operations (no station needed)
 greenup-flash update FirmwareBoardA-V01_18_10.hex FirmwareBoardA-V01_19_02.hex

@@ -146,6 +146,17 @@ pub enum Commands {
         allow_mismatch: bool,
     },
 
+    /// Checks GitHub Releases and updates the greenup-flash binary in place (SHA-256 verified)
+    SelfUpdate {
+        /// Check whether a newer version is available without downloading or replacing the binary
+        #[arg(long)]
+        check: bool,
+
+        /// Force downloading and reinstalling the latest release even if already up to date
+        #[arg(long)]
+        force: bool,
+    },
+
     /// Opens the STK500v2 bootloader diagnostic menu (CMD_SIGN_ON, LEAVE_PROGMODE, DTR/RTS...)
     DebugBootloader {
         /// Serial port of the charger (e.g. /dev/ttyUSB0, COM3). Auto-detected if omitted.

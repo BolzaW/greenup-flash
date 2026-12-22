@@ -11,6 +11,7 @@ pub mod firmware_trust;
 pub mod i18n;
 pub mod intel_hex;
 pub mod patch;
+pub mod self_update;
 pub mod serial_client;
 pub mod update_check;
 pub mod whitelist;
