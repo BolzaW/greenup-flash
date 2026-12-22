@@ -78,10 +78,7 @@ pub fn should_include_macos_port(port_name: &str) -> bool {
         return false;
     }
     let lower = port_name.to_ascii_lowercase();
-    if lower.contains("bluetooth-incoming-port") || lower.contains("debug-console") {
-        return false;
-    }
-    true
+    !(lower.contains("bluetooth-incoming-port") || lower.contains("debug-console"))
 }
 
 /// Lists the serial ports available on the OS with a readable description.
