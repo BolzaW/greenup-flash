@@ -15,7 +15,7 @@ use crate::bsdiff_update::OFFICIAL_UPDATE_PATCHES;
 use crate::cli::Cli;
 use crate::commands::{
     DEFAULT_BACKUPS_DIR, run_backup, run_flash, run_info, run_install_custom, run_patch,
-    run_rescue, run_update,
+    run_rescue, run_restore_eeprom, run_update,
 };
 use crate::i18n::{Lang, Messages};
 use crate::patch::PatchManifest;
@@ -47,8 +47,10 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
             msg.menu_patch.as_str(),
             msg.menu_update.as_str(),
             msg.menu_rescue.as_str(),
+            msg.menu_restore_eeprom.as_str(),
             msg.menu_language.as_str(),
         ];
+        let language_idx = 8;
         let debug_idx = if debug_mode {
             let idx = choices.len();
             choices.push(msg.menu_debug.as_str());
@@ -67,7 +69,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
             .context(msg.selection_cancelled.clone())?;
 
         // Hot language switch with screen clearing
-        if selection == 7 {
+        if selection == language_idx {
             if let Some(new_lang) = prompt_language(&theme, lang, &msg)? {
                 lang = new_lang;
                 crate::i18n::set_lang(lang);
@@ -97,6 +99,7 @@ pub fn run(manifests: &[PatchManifest], initial_lang: Lang, debug_mode: bool) ->
             4 => wizard_patch(&theme, manifests, &msg),
             5 => wizard_update(&theme, &msg),
             6 => wizard_rescue(&theme, &msg),
+            7 => wizard_restore_eeprom(&theme, &msg),
             _ => {
                 println!("{}", msg.goodbye);
                 return Ok(());
@@ -357,6 +360,67 @@ fn wizard_rescue(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
     )
 }
 
+fn wizard_restore_eeprom(theme: &ColorfulTheme, msg: &Messages) -> Result<()> {
+    let Some(eeprom_file) = prompt_eeprom_file(theme, &msg.eeprom_select_file, msg)? else {
+        return Ok(());
+    };
+
+    let mode_items = [
+        msg.eeprom_mode_normal.as_str(),
+        msg.eeprom_mode_rescue.as_str(),
+        msg.back_to_menu.as_str(),
+    ];
+    println!("{}", style(&msg.eeprom_mode_prompt).bold());
+    println!();
+    let mode_idx = Select::with_theme(theme)
+        .items(&mode_items)
+        .default(0)
+        .interact()?;
+    let rescue = match mode_idx {
+        0 => false,
+        1 => true,
+        _ => return Ok(()),
+    };
+
+    let Some(port) = prompt_serial_port(theme, msg)? else {
+        return Ok(());
+    };
+
+    let mode_label = if rescue {
+        msg.eeprom_mode_rescue.as_str()
+    } else {
+        msg.eeprom_mode_normal.as_str()
+    };
+
+    println!();
+    println!("{}", style(&msg.eeprom_restore_summary_title).bold());
+    println!(
+        "{}",
+        msg.eeprom_restore_summary_file
+            .replace("{path}", &eeprom_file.display().to_string())
+    );
+    println!("{}", msg.flash_summary_port.replace("{port}", &port));
+    println!(
+        "{}",
+        msg.eeprom_restore_summary_mode
+            .replace("{mode}", mode_label)
+    );
+    println!();
+
+    if !prompt_yes_no(theme, &msg.eeprom_restore_confirm, msg, false)? {
+        println!("{}", msg.restore_eeprom_cancelled);
+        return Ok(());
+    }
+
+    run_restore_eeprom(
+        &eeprom_file,
+        Some(&port),
+        rescue,
+        Duration::from_secs(120),
+        false,
+    )
+}
+
 fn wizard_patch(theme: &ColorfulTheme, manifests: &[PatchManifest], msg: &Messages) -> Result<()> {
     let Some(input_hex) = prompt_hex_file(theme, &msg.patch_select_hex, msg)? else {
         return Ok(());
@@ -473,7 +537,87 @@ fn prompt_hex_file(theme: &ColorfulTheme, prompt: &str, msg: &Messages) -> Resul
     }
 }
 
-/// Discovers `.hex` files in the current directory (`.`) and in `./backups/`.
+fn prompt_eeprom_file(
+    theme: &ColorfulTheme,
+    prompt: &str,
+    msg: &Messages,
+) -> Result<Option<PathBuf>> {
+    let mut files = discover_eeprom_files();
+    files.sort_by(|a, b| {
+        let a_ee = a.to_string_lossy().to_ascii_lowercase().contains("eeprom");
+        let b_ee = b.to_string_lossy().to_ascii_lowercase().contains("eeprom");
+        b_ee.cmp(&a_ee).then_with(|| b.cmp(a))
+    });
+
+    let mut items: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
+    let manual_idx = items.len();
+    items.push(msg.eeprom_manual.clone());
+    items.push(msg.back_to_menu.clone());
+
+    println!("{}", style(prompt).bold());
+    println!();
+    let idx = Select::with_theme(theme)
+        .items(&items)
+        .default(0)
+        .interact()?;
+
+    if idx < files.len() {
+        Ok(Some(files[idx].clone()))
+    } else if idx == manual_idx {
+        let path_str: String = Input::with_theme(theme)
+            .with_prompt(&msg.eeprom_manual_prompt)
+            .interact_text()?;
+        let trimmed = path_str.trim();
+        if trimmed.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(PathBuf::from(trimmed)))
+        }
+    } else {
+        Ok(None)
+    }
+}
+
+/// Discovers candidate EEPROM files (`.eeprom.hex`, `.eep`, `.bin`) in `.` and `./backups/`.
+fn discover_eeprom_files() -> Vec<PathBuf> {
+    let mut results = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for dir in [Path::new("."), Path::new(DEFAULT_BACKUPS_DIR)] {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let name_lower = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            let ext_lower = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .unwrap_or_default();
+            if name_lower.ends_with(".eeprom.hex") || ext_lower == "eep" || ext_lower == "bin" {
+                let clean = path
+                    .strip_prefix(".")
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or(path);
+                if seen.insert(clean.clone()) {
+                    results.push(clean);
+                }
+            }
+        }
+    }
+
+    results
+}
+
+/// Discovers firmware `.hex` files in the current directory (`.`) and in `./backups/`,
+/// excluding `*.eeprom.hex` dumps so they cannot be selected by mistake for firmware flashing.
 fn discover_hex_files() -> Vec<PathBuf> {
     let mut results = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -497,7 +641,12 @@ fn collect_hex_in_dir(
     };
     for entry in entries.flatten() {
         let path = entry.path();
+        let name_lower = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
         if path.is_file()
+            && !name_lower.ends_with(".eeprom.hex")
             && path
                 .extension()
                 .and_then(|ext| ext.to_str())

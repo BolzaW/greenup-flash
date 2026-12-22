@@ -28,6 +28,10 @@ pub struct BackupMetadata {
     pub software_version: Option<String>,
     pub size: usize,
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eeprom_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eeprom_sha256: Option<String>,
 }
 
 /// Result of the 3-level trust evaluation before any direct flash.
@@ -52,6 +56,17 @@ pub fn write_backup_metadata(
     info: &BoardInfo,
     trimmed_binary: &[u8],
 ) -> Result<PathBuf> {
+    write_backup_metadata_with_eeprom(hex_path, info, trimmed_binary, None, None)
+}
+
+/// Writes the `.meta.json` receipt next to a `.hex` file, optionally linking a companion EEPROM backup.
+pub fn write_backup_metadata_with_eeprom(
+    hex_path: &Path,
+    info: &BoardInfo,
+    trimmed_binary: &[u8],
+    eeprom_file: Option<String>,
+    eeprom_sha256: Option<String>,
+) -> Result<PathBuf> {
     let serial = info
         .serial_number
         .as_deref()
@@ -69,6 +84,8 @@ pub fn write_backup_metadata(
         software_version: info.software_version.clone(),
         size: trimmed_binary.len(),
         sha256: sha256_hex(trimmed_binary),
+        eeprom_file,
+        eeprom_sha256,
     };
 
     let meta_path = metadata_path_for(hex_path);
@@ -453,5 +470,37 @@ mod tests {
         ));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backup_metadata_eeprom_fields_are_optional_and_roundtrip() {
+        // Legacy JSON without eeprom_file / eeprom_sha256 must still deserialize cleanly
+        let legacy_json = r#"{
+            "schema_version": 1,
+            "created_at": "2026-12-01T10:00:00+01:00",
+            "serial_number": "123456",
+            "hardware_version": "V02.01.01",
+            "reference": "058001",
+            "week_year_production": "4222",
+            "software_version": "V01.19.02",
+            "size": 147602,
+            "sha256": "abc"
+        }"#;
+        let legacy: BackupMetadata = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(legacy.eeprom_file, None);
+        assert_eq!(legacy.eeprom_sha256, None);
+        let serialized_legacy = serde_json::to_string(&legacy).unwrap();
+        assert!(!serialized_legacy.contains("eeprom_file"));
+
+        let mut with_ee = legacy;
+        with_ee.eeprom_file = Some("backup_011902.eeprom.hex".into());
+        with_ee.eeprom_sha256 = Some("deadbeef".into());
+        let serialized = serde_json::to_string(&with_ee).unwrap();
+        let decoded: BackupMetadata = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(
+            decoded.eeprom_file.as_deref(),
+            Some("backup_011902.eeprom.hex")
+        );
+        assert_eq!(decoded.eeprom_sha256.as_deref(), Some("deadbeef"));
     }
 }

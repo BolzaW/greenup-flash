@@ -6,6 +6,7 @@ pub mod bootloader_debug;
 pub mod bsdiff_update;
 pub mod cli;
 pub mod commands;
+pub mod eeprom;
 pub mod firmware_trust;
 pub mod i18n;
 pub mod intel_hex;
