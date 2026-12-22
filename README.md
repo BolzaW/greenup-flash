@@ -104,11 +104,12 @@ A banner shows the embedded patches, the `avrdude` status and the safety reminde
 | :--- | :--- |
 | **Install custom firmware** | Full guided pipeline: reads the station, backs up the current firmware, updates it if needed, applies the custom patch and flashes it, with a final confirmation before any write. |
 | **Diagnose station** | Reads the station identity, firmware version and state, and tells you which patch/update is compatible. |
-| **Backup current firmware** | Dumps the station's Flash into `./backups/` with a verification receipt. |
+| **Backup current firmware & EEPROM** | Dumps the station's Flash (`.hex`) and 4 KB internal EEPROM (`.eeprom.hex`) into `./backups/` with a verification receipt. |
 | **Flash an authorized firmware** | Writes a verified firmware `.hex` file to the station. |
 | **Patch an official `.hex` locally** | Applies the custom patch on a `V01.19.02` file, without any station connected. |
 | **Update an official `.hex` locally** | Upgrades a `V01.17.77` / `V01.18.10` file to `V01.19.02`, without any station connected. |
-| **Recover a bricked station at boot (rescue)** | Catches the STK500v2 bootloader at cold boot (without `UpdateAuth`) to flash an official firmware or verified backup when the station no longer boots. |
+| **Recover a bricked station at boot (rescue)** | Catches the STK500v2 bootloader at cold boot (without `UpdateAuth`) to verify identity via EEPROM and flash an official firmware or verified backup when the station no longer boots. |
+| **Restore a 4 KB EEPROM backup** | Restores a `.eeprom.hex`, `.eep`, or `.bin` image via STK500v2 (diff-only write, pre-restore safety backup, identity cross-check, and full readback verification). |
 | **Language** | Switches between English and French on the fly. |
 
 The wizard lists the serial ports it finds and the `.hex` files available in the current folder and in `./backups/`, so you rarely have to type anything.
@@ -120,10 +121,11 @@ All wizard actions are also available as direct subcommands (handy for scripts o
 | Command | Description |
 | :--- | :--- |
 | `info [--port <PORT>]` | Diagnose the station and check patch compatibility. |
-| `backup [--port <PORT>] [--out <FILE>]` | Back up the current Flash into `./backups/` (or a chosen file) with its receipt. |
-| `install-custom [--port <PORT>]` | Full pipeline: info → backup → update (if needed) → custom patch → flash → verification. |
+| `backup [--port <PORT>] [--out <FILE>] [--no-eeprom]` | Back up the current Flash (`.hex`) and 4 KB internal EEPROM (`.eeprom.hex`) into `./backups/` with its receipt (`--no-eeprom` skips EEPROM). |
+| `install-custom [--port <PORT>]` | Full pipeline: info → backup (Flash + EEPROM) → update (if needed) → custom patch → flash → verification. |
 | `flash <FIRMWARE.hex> [--port <PORT>]` | Flash a verified firmware (official version or your own backup). |
-| `rescue <FILE.hex>` | **Emergency recovery:** catches the STK500v2 bootloader at cold boot (5 s window, no `UpdateAuth`) and flashes an official firmware or verified backup. |
+| `rescue <FILE.hex>` | **Emergency recovery:** catches the STK500v2 bootloader at cold boot (5 s window, no `UpdateAuth`), verifies identity via EEPROM when available, and flashes an official firmware or verified backup. |
+| `restore-eeprom <FILE> [--rescue] [--allow-mismatch]` | Restore a 4 KB EEPROM image (`.eeprom.hex`, `.eep`, or `.bin`) using native STK500v2 diff-only writes with pre-restore backup and SHA-256 readback verification. See [`docs/EEPROM.md`](docs/EEPROM.md). |
 | `patch <INPUT.hex> <OUTPUT.hex>` | Apply the custom patch locally on an official `V01.19.02` file. |
 | `update <INPUT.hex> <OUTPUT.hex>` | Update an official `V01.17.77` / `V01.18.10` file to `V01.19.02` locally. |
 
@@ -133,8 +135,15 @@ Common options: `--port <PORT>` (e.g. `COM3`, `/dev/ttyUSB0`; auto-detected if o
 # Diagnose the station
 greenup-flash info --port /dev/ttyUSB0
 
-# Back up the current firmware
+# Back up the current firmware and 4 KB internal EEPROM
 greenup-flash backup --port /dev/ttyUSB0
+
+# Back up Flash only (skip EEPROM)
+greenup-flash backup --port /dev/ttyUSB0 --no-eeprom
+
+# Restore a 4 KB EEPROM backup (normal mode or cold-boot --rescue mode)
+greenup-flash restore-eeprom ./backups/backup_011902_YYYYMMDD_HHMMSS.eeprom.hex --port /dev/ttyUSB0
+greenup-flash restore-eeprom ./backups/backup_011902_YYYYMMDD_HHMMSS.eeprom.hex --port /dev/ttyUSB0 --rescue
 
 # Install the custom firmware (guided pipeline with confirmation before writing)
 greenup-flash install-custom --port /dev/ttyUSB0

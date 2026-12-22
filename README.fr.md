@@ -104,11 +104,12 @@ Un bandeau affiche les patchs embarqués, l'état d'`avrdude` et le rappel de s�
 | :--- | :--- |
 | **Installer le firmware custom** | Pipeline guidé complet : lit la borne, sauvegarde le firmware actuel, le met à jour si nécessaire, applique le patch custom et le flashe, avec une confirmation finale avant toute écriture. |
 | **Diagnostiquer la borne** | Lit l'identité, la version du firmware et l'état de la borne, et indique quel patch/mise à jour est compatible. |
-| **Sauvegarder le firmware actuel** | Copie la Flash de la borne dans `./backups/` avec un reçu de vérification. |
+| **Sauvegarder le firmware actuel & l'EEPROM** | Copie la Flash de la borne (`.hex`) et l'EEPROM interne de 4 Ko (`.eeprom.hex`) dans `./backups/` avec un reçu de vérification. |
 | **Flasher un firmware autorisé** | Écrit sur la borne un fichier `.hex` vérifié. |
 | **Patcher un `.hex` officiel en local** | Applique le patch custom sur un fichier `V01.19.02`, sans borne connectée. |
 | **Mettre à jour un `.hex` officiel en local** | Passe un fichier `V01.17.77` / `V01.18.10` en `V01.19.02`, sans borne connectée. |
-| **Récupérer une borne bloquée au démarrage (rescue)** | Accroche le bootloader STK500v2 au démarrage à froid (sans `UpdateAuth`) pour flasher un firmware officiel ou un backup vérifié lorsque la borne ne démarre plus. |
+| **Récupérer une borne bloquée au démarrage (rescue)** | Accroche le bootloader STK500v2 au démarrage à froid (sans `UpdateAuth`) pour vérifier l'identité via l'EEPROM et flasher un firmware officiel ou un backup vérifié lorsque la borne ne démarre plus. |
+| **Restaurer une sauvegarde EEPROM 4 Ko** | Restaure une image `.eeprom.hex`, `.eep` ou `.bin` via STK500v2 (écriture différentielle, sauvegarde de sécurité pré-restauration, contrôle d'identité et vérification complète par relecture). |
 | **Langue** | Bascule entre le français et l'anglais à la volée. |
 
 L'assistant liste les ports série détectés ainsi que les fichiers `.hex` présents dans le dossier courant et dans `./backups/` : vous avez rarement quelque chose à saisir.
@@ -120,10 +121,11 @@ Toutes les actions de l'assistant sont aussi disponibles en sous-commandes direc
 | Commande | Description |
 | :--- | :--- |
 | `info [--port <PORT>]` | Diagnostique la borne et vérifie la compatibilité des patchs. |
-| `backup [--port <PORT>] [--out <FICHIER>]` | Sauvegarde la Flash actuelle dans `./backups/` (ou un fichier choisi) avec son reçu. |
-| `install-custom [--port <PORT>]` | Pipeline complet : info → sauvegarde → mise à jour (si nécessaire) → patch custom → flash → vérification. |
+| `backup [--port <PORT>] [--out <FICHIER>] [--no-eeprom]` | Sauvegarde la Flash actuelle (`.hex`) et l'EEPROM interne de 4 Ko (`.eeprom.hex`) dans `./backups/` avec son reçu (`--no-eeprom` ignore l'EEPROM). |
+| `install-custom [--port <PORT>]` | Pipeline complet : info → sauvegarde (Flash + EEPROM) → mise à jour (si nécessaire) → patch custom → flash → vérification. |
 | `flash <FIRMWARE.hex> [--port <PORT>]` | Flashe un firmware vérifié (version officielle ou votre propre sauvegarde). |
-| `rescue <FICHIER.hex>` | **Récupération d'urgence :** accroche le bootloader STK500v2 au démarrage à froid (fenêtre de 5 s, sans `UpdateAuth`) et flashe un firmware officiel ou un backup vérifié. |
+| `rescue <FICHIER.hex>` | **Récupération d'urgence :** accroche le bootloader STK500v2 au démarrage à froid (fenêtre de 5 s, sans `UpdateAuth`), vérifie l'identité via l'EEPROM si disponible, et flashe un firmware officiel ou un backup vérifié. |
+| `restore-eeprom <FICHIER> [--rescue] [--allow-mismatch]` | Restaure une image EEPROM 4 Ko (`.eeprom.hex`, `.eep` ou `.bin`) en STK500v2 natif (écriture différentielle, backup de sécurité et vérification SHA-256). Voir [`docs/EEPROM.md`](docs/EEPROM.md) (en anglais). |
 | `patch <ENTREE.hex> <SORTIE.hex>` | Applique le patch custom en local sur un fichier officiel `V01.19.02`. |
 | `update <ENTREE.hex> <SORTIE.hex>` | Met à jour en local un fichier officiel `V01.17.77` / `V01.18.10` vers `V01.19.02`. |
 
@@ -133,8 +135,15 @@ Options courantes : `--port <PORT>` (ex. `COM3`, `/dev/ttyUSB0` ; auto-détecté
 # Diagnostiquer la borne
 greenup-flash info --port /dev/ttyUSB0
 
-# Sauvegarder le firmware actuel
+# Sauvegarder le firmware actuel et l'EEPROM interne (4 Ko)
 greenup-flash backup --port /dev/ttyUSB0
+
+# Sauvegarder uniquement la Flash (ignorer l'EEPROM)
+greenup-flash backup --port /dev/ttyUSB0 --no-eeprom
+
+# Restaurer une sauvegarde EEPROM 4 Ko (mode normal ou --rescue au démarrage à froid)
+greenup-flash restore-eeprom ./backups/backup_011902_YYYYMMDD_HHMMSS.eeprom.hex --port /dev/ttyUSB0
+greenup-flash restore-eeprom ./backups/backup_011902_YYYYMMDD_HHMMSS.eeprom.hex --port /dev/ttyUSB0 --rescue
 
 # Installer le firmware custom (pipeline guidé, confirmation avant écriture)
 greenup-flash install-custom --port /dev/ttyUSB0

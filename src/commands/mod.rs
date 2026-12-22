@@ -13,9 +13,10 @@ use crate::avrdude::AvrdudeRunner;
 use crate::bootloader_debug;
 use crate::bsdiff_update::{OFFICIAL_UPDATE_PATCHES, OfficialUpdatePatch};
 use crate::cli::{Cli, Commands};
+use crate::eeprom;
 use crate::firmware_trust::{
     FirmwareTrust, precheck_firmware_before_connect, resolve_trust_offline,
-    resolve_trust_with_board, write_backup_metadata,
+    resolve_trust_with_board, write_backup_metadata_with_eeprom,
 };
 use crate::i18n::{self, Lang, Messages};
 use crate::intel_hex::{encode_intel_hex, read_intel_hex_file, strip_bootloader_and_trim_ff};
@@ -84,8 +85,14 @@ pub async fn run(cli: Cli) -> Result<()> {
             port,
             out,
             avrdude_path,
+            no_eeprom,
         } => {
-            let _ = run_backup(port.as_deref(), out.as_deref(), avrdude_path.as_deref())?;
+            let _ = run_backup_with_options(
+                port.as_deref(),
+                out.as_deref(),
+                avrdude_path.as_deref(),
+                !no_eeprom,
+            )?;
             Ok(())
         }
         Commands::InstallCustom { port, avrdude_path } => {
@@ -114,6 +121,19 @@ pub async fn run(cli: Cli) -> Result<()> {
             Duration::from_secs(timeout.max(5)),
             avrdude_path.as_deref(),
             allow_unverified,
+        ),
+        Commands::RestoreEeprom {
+            eeprom_file,
+            port,
+            rescue,
+            timeout,
+            allow_mismatch,
+        } => run_restore_eeprom(
+            &eeprom_file,
+            port.as_deref(),
+            rescue,
+            Duration::from_secs(timeout.max(5)),
+            allow_mismatch,
         ),
         Commands::Patch {
             input_hex,
@@ -300,11 +320,21 @@ pub fn run_backup(
     explicit_out: Option<&Path>,
     avrdude_path: Option<&Path>,
 ) -> Result<PathBuf> {
-    run_backup_with_timing(
+    run_backup_with_options(requested_port, explicit_out, avrdude_path, true)
+}
+
+pub fn run_backup_with_options(
+    requested_port: Option<&str>,
+    explicit_out: Option<&Path>,
+    avrdude_path: Option<&Path>,
+    include_eeprom: bool,
+) -> Result<PathBuf> {
+    run_backup_with_timing_and_options(
         requested_port,
         explicit_out,
         avrdude_path,
         TimingConfig::default(),
+        include_eeprom,
     )
 }
 
@@ -313,6 +343,16 @@ pub fn run_backup_with_timing(
     explicit_out: Option<&Path>,
     avrdude_path: Option<&Path>,
     timing: TimingConfig,
+) -> Result<PathBuf> {
+    run_backup_with_timing_and_options(requested_port, explicit_out, avrdude_path, timing, true)
+}
+
+pub fn run_backup_with_timing_and_options(
+    requested_port: Option<&str>,
+    explicit_out: Option<&Path>,
+    avrdude_path: Option<&Path>,
+    timing: TimingConfig,
+    include_eeprom: bool,
 ) -> Result<PathBuf> {
     let m = i18n::msg();
     let avrdude = AvrdudeRunner::locate_and_verify(avrdude_path)?;
@@ -333,6 +373,23 @@ pub fn run_backup_with_timing(
         None => build_timestamped_backup_path(&version_tag),
     };
 
+    let (eeprom_path_opt, eeprom_file_meta, eeprom_sha_meta) = if include_eeprom {
+        let ee_path = eeprom::eeprom_backup_path_for(&backup_path);
+        println!(
+            "{}",
+            m.cmd_backup_eeprom_reading
+                .replace("{path}", &ee_path.display().to_string())
+        );
+        let ee_bytes = eeprom::dump_full_eeprom_keeping_bootloader(&target_port, &ee_path)?;
+        let ee_sha = sha256_hex(&ee_bytes);
+        let ee_name = ee_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned());
+        (Some(ee_path), ee_name, Some(ee_sha))
+    } else {
+        (None, None, None)
+    };
+
     println!(
         "{}",
         m.cmd_backup_reading_flash
@@ -348,7 +405,13 @@ pub fn run_backup_with_timing(
             .replace("{path}", &backup_path.display().to_string())
     })?;
 
-    let meta_path = write_backup_metadata(&backup_path, &info, &trimmed)?;
+    let meta_path = write_backup_metadata_with_eeprom(
+        &backup_path,
+        &info,
+        &trimmed,
+        eeprom_file_meta,
+        eeprom_sha_meta.clone(),
+    )?;
     let digest = sha256_hex(&trimmed);
     println!("{}", m.cmd_backup_done);
     println!(
@@ -356,6 +419,17 @@ pub fn run_backup_with_timing(
         m.cmd_backup_file_line
             .replace("{path}", &backup_path.display().to_string())
     );
+    if let (Some(ee_path), Some(ee_sha)) = (&eeprom_path_opt, &eeprom_sha_meta) {
+        println!(
+            "{}",
+            m.cmd_backup_eeprom_line
+                .replace("{path}", &ee_path.display().to_string())
+                .replace("{size}", &eeprom::EEPROM_SIZE.to_string())
+        );
+        println!("{}", m.cmd_backup_eeprom_sha_line.replace("{sha}", ee_sha));
+    } else {
+        println!("{}", m.cmd_backup_eeprom_skip);
+    }
     println!(
         "{}",
         m.cmd_backup_meta_line
@@ -501,6 +575,19 @@ pub fn run_install_custom_with_config(
             &current_ver_compact
         },
     );
+    let eeprom_backup_path = eeprom::eeprom_backup_path_for(&backup_path);
+    println!(
+        "{}",
+        m.cmd_backup_eeprom_reading
+            .replace("{path}", &eeprom_backup_path.display().to_string())
+    );
+    let eeprom_bytes =
+        eeprom::dump_full_eeprom_keeping_bootloader(&target_port, &eeprom_backup_path)?;
+    let eeprom_file_name = eeprom_backup_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned());
+    let eeprom_sha = sha256_hex(&eeprom_bytes);
+
     println!(
         "{}",
         m.ic_step2_read
@@ -514,7 +601,13 @@ pub fn run_install_custom_with_config(
         m.err_rewrite_backup
             .replace("{path}", &backup_path.display().to_string())
     })?;
-    let meta_path = write_backup_metadata(&backup_path, &info, &bytes)?;
+    let meta_path = write_backup_metadata_with_eeprom(
+        &backup_path,
+        &info,
+        &bytes,
+        eeprom_file_name,
+        Some(eeprom_sha),
+    )?;
     println!(
         "{}",
         m.ic_step2_saved
@@ -953,6 +1046,250 @@ pub fn run_rescue_with_timing(
     if let Some(about) = post_info.about.as_deref().filter(|s| !s.is_empty()) {
         println!("{}", m.flash_done_about.replace("{about}", about));
     }
+
+    Ok(())
+}
+
+pub fn run_restore_eeprom(
+    eeprom_file: &Path,
+    requested_port: Option<&str>,
+    rescue: bool,
+    timeout: Duration,
+    allow_mismatch: bool,
+) -> Result<()> {
+    run_restore_eeprom_with_timing(
+        eeprom_file,
+        requested_port,
+        rescue,
+        timeout,
+        allow_mismatch,
+        Path::new(DEFAULT_BACKUPS_DIR),
+        TimingConfig::default(),
+    )
+}
+
+pub fn run_restore_eeprom_with_timing(
+    eeprom_file: &Path,
+    requested_port: Option<&str>,
+    rescue: bool,
+    timeout: Duration,
+    allow_mismatch: bool,
+    backup_dir: &Path,
+    timing: TimingConfig,
+) -> Result<()> {
+    let m = i18n::msg();
+
+    println!(
+        "{}",
+        m.eeprom_loading
+            .replace("{path}", &eeprom_file.display().to_string())
+    );
+    let target_data = eeprom::load_eeprom_file(eeprom_file)?;
+    let target_sha = sha256_hex(&target_data);
+    println!(
+        "{}",
+        m.eeprom_file_info
+            .replace("{size}", &target_data.len().to_string())
+            .replace("{sha}", &target_sha)
+    );
+
+    let target_id = bootloader_debug::parse_eeprom_board_identity(&target_data);
+    if let Some(ref ee) = target_id {
+        println!(
+            "{}",
+            m.eeprom_file_identity
+                .replace("{ref}", ee.reference.as_deref().unwrap_or(&m.unknown_value))
+                .replace(
+                    "{sn}",
+                    ee.serial_number.as_deref().unwrap_or(&m.unknown_value)
+                )
+                .replace(
+                    "{hw}",
+                    ee.hardware_version.as_deref().unwrap_or(&m.unknown_value)
+                )
+                .replace(
+                    "{fw}",
+                    ee.software_version.as_deref().unwrap_or(&m.unknown_value)
+                )
+                .replace(
+                    "{prod}",
+                    ee.week_year_production
+                        .as_deref()
+                        .unwrap_or(&m.unknown_value)
+                )
+        );
+    } else {
+        println!("{}", m.eeprom_file_blank_warn);
+    }
+
+    let target_port = resolve_target_port(requested_port)?;
+
+    let (mut port, sig) = if rescue {
+        println!();
+        println!(
+            "{}",
+            m.rescue_instructions
+                .replace("{port}", &target_port)
+                .replace("{secs}", &timeout.as_secs().to_string())
+        );
+        with_spinner(
+            &m.rescue_waiting_spinner.replace("{port}", &target_port),
+            || eeprom::open_and_catch_bootloader(&target_port, timeout),
+        )?
+    } else {
+        let _info = probe_and_arm_bootloader(&target_port, timing)?;
+        eeprom::open_and_catch_bootloader(&target_port, Duration::from_secs(5))?
+    };
+    println!("{}", m.rescue_caught.replace("{sig}", &sig));
+
+    let mut seq: u8 = 2;
+    println!("{}", m.eeprom_reading_current);
+    let current_data = match bootloader_debug::read_eeprom_bytes(
+        &mut port,
+        &mut seq,
+        0,
+        bootloader_debug::ATMEGA2560_EEPROM_SIZE,
+    ) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            eeprom::leave_bootloader(&mut port, &mut seq);
+            return Err(err);
+        }
+    };
+
+    let current_id = bootloader_debug::parse_eeprom_board_identity(&current_data);
+    if let Some(ref ee) = current_id {
+        println!(
+            "{}",
+            m.eeprom_current_identity
+                .replace("{ref}", ee.reference.as_deref().unwrap_or(&m.unknown_value))
+                .replace(
+                    "{sn}",
+                    ee.serial_number.as_deref().unwrap_or(&m.unknown_value)
+                )
+                .replace(
+                    "{hw}",
+                    ee.hardware_version.as_deref().unwrap_or(&m.unknown_value)
+                )
+                .replace(
+                    "{fw}",
+                    ee.software_version.as_deref().unwrap_or(&m.unknown_value)
+                )
+                .replace(
+                    "{prod}",
+                    ee.week_year_production
+                        .as_deref()
+                        .unwrap_or(&m.unknown_value)
+                )
+        );
+    } else {
+        println!("{}", m.eeprom_current_blank);
+    }
+
+    // Cross-check hardware identity before touching EEPROM
+    if let (Some(cur_ee), Some(tgt_ee)) = (&current_id, &target_id)
+        && let Err(diffs) = eeprom::check_eeprom_identity_match(cur_ee, tgt_ee)
+    {
+        let details = diffs.join(", ");
+        if allow_mismatch {
+            eprintln!(
+                "{}",
+                m.eeprom_mismatch_allowed.replace("{details}", &details)
+            );
+        } else {
+            eprintln!("{}", m.eeprom_mismatch_warn.replace("{details}", &details));
+            if !std::io::stdin().is_terminal() {
+                eeprom::leave_bootloader(&mut port, &mut seq);
+                bail!(
+                    "{}",
+                    m.eeprom_mismatch_tty_required
+                        .replace("{details}", &details)
+                );
+            }
+            let confirmation: String = Input::new()
+                .with_prompt(&m.eeprom_mismatch_prompt)
+                .interact_text()?;
+            if confirmation.trim() != "RESTORE" {
+                eeprom::leave_bootloader(&mut port, &mut seq);
+                bail!("{}", m.eeprom_mismatch_aborted);
+            }
+        }
+    }
+
+    // Always save a pre-restore safety backup before modifying EEPROM
+    let ts = Local::now().format("%Y%m%d_%H%M%S");
+    let pre_backup_path = backup_dir.join(format!("eeprom_pre_restore_{ts}.eeprom.hex"));
+    if let Err(err) = eeprom::write_eeprom_ihex(&pre_backup_path, &current_data) {
+        eeprom::leave_bootloader(&mut port, &mut seq);
+        return Err(err);
+    }
+    let pre_sha = sha256_hex(&current_data);
+    println!(
+        "{}",
+        m.eeprom_pre_backup_saved
+            .replace("{path}", &pre_backup_path.display().to_string())
+            .replace("{sha}", &pre_sha)
+    );
+
+    // Check if anything actually differs
+    let diff_count: usize = current_data
+        .iter()
+        .zip(target_data.iter())
+        .filter(|(a, b)| a != b)
+        .count();
+    if diff_count == 0 {
+        println!("{}", m.eeprom_already_identical);
+        eeprom::leave_bootloader(&mut port, &mut seq);
+        return Ok(());
+    }
+
+    println!(
+        "{}",
+        m.eeprom_writing_diff
+            .replace("{count}", &diff_count.to_string())
+    );
+    let written = match eeprom::write_eeprom_diff(&mut port, &mut seq, &current_data, &target_data)
+    {
+        Ok(n) => n,
+        Err(err) => {
+            eeprom::leave_bootloader(&mut port, &mut seq);
+            return Err(err);
+        }
+    };
+
+    println!("{}", m.eeprom_verifying);
+    let readback = match bootloader_debug::read_eeprom_bytes(
+        &mut port,
+        &mut seq,
+        0,
+        bootloader_debug::ATMEGA2560_EEPROM_SIZE,
+    ) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            eeprom::leave_bootloader(&mut port, &mut seq);
+            return Err(err);
+        }
+    };
+    eeprom::leave_bootloader(&mut port, &mut seq);
+    drop(port);
+
+    let readback_sha = sha256_hex(&readback);
+    if readback_sha != target_sha {
+        bail!(
+            "{}",
+            m.eeprom_verify_mismatch
+                .replace("{expected}", &target_sha)
+                .replace("{actual}", &readback_sha)
+                .replace("{backup}", &pre_backup_path.display().to_string())
+        );
+    }
+
+    println!(
+        "{}",
+        m.eeprom_restore_done
+            .replace("{written}", &written.to_string())
+            .replace("{sha}", &readback_sha)
+    );
 
     Ok(())
 }

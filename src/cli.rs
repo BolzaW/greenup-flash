@@ -36,7 +36,7 @@ pub enum Commands {
         port: Option<String>,
     },
 
-    /// Enters the bootloader and backs up the current Flash via avrdude into ./backups/
+    /// Enters the bootloader and backs up the current Flash (and internal EEPROM) into ./backups/
     Backup {
         /// Serial port of the charger (e.g. COM3, /dev/ttyACM0). Auto-detected if omitted.
         #[arg(short, long)]
@@ -49,6 +49,10 @@ pub enum Commands {
         /// Explicit path to the avrdude executable
         #[arg(long)]
         avrdude_path: Option<PathBuf>,
+
+        /// Skip backing up the 4 KB internal EEPROM alongside the Flash dump
+        #[arg(long)]
+        no_eeprom: bool,
     },
 
     /// Full pipeline: info -> bootloader -> read -> update if needed -> patch -> info -> bootloader -> flash
@@ -118,6 +122,28 @@ pub enum Commands {
 
         /// Output rebuilt official V01.19.02 Intel HEX file
         output_hex: PathBuf,
+    },
+
+    /// Restores a 4 KB internal EEPROM backup (.eeprom.hex, .eep or .bin) via STK500v2 (diff-only + verification)
+    RestoreEeprom {
+        /// Path of the 4 KB EEPROM image to restore (.eeprom.hex, .eep or .bin)
+        eeprom_file: PathBuf,
+
+        /// Serial port of the charger (e.g. COM3, /dev/ttyUSB0). Auto-detected if omitted.
+        #[arg(short, long)]
+        port: Option<String>,
+
+        /// Catch the bootloader at cold boot (circuit breaker OFF->ON) without UpdateAuth
+        #[arg(long)]
+        rescue: bool,
+
+        /// Maximum time to wait for the bootloader in --rescue mode, in seconds (default: 120)
+        #[arg(long, default_value_t = 120)]
+        timeout: u64,
+
+        /// [EXPERT CLI] Allows restoring an EEPROM image whose hardware identity differs from the connected board
+        #[arg(long)]
+        allow_mismatch: bool,
     },
 
     /// Opens the STK500v2 bootloader diagnostic menu (CMD_SIGN_ON, LEAVE_PROGMODE, DTR/RTS...)

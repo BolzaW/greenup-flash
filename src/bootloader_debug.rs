@@ -25,14 +25,14 @@ use crate::serial_client::{BoardInfo, SerialSession, ensure_port_not_in_use};
 const STK_MESSAGE_START: u8 = 0x1B;
 const STK_TOKEN: u8 = 0x0E;
 
-const CMD_SIGN_ON: u8 = 0x01;
+pub(crate) const CMD_SIGN_ON: u8 = 0x01;
 const CMD_GET_PARAMETER: u8 = 0x03;
-const CMD_LOAD_ADDRESS: u8 = 0x06;
+pub(crate) const CMD_LOAD_ADDRESS: u8 = 0x06;
 const CMD_ENTER_PROGMODE_ISP: u8 = 0x10;
-const CMD_LEAVE_PROGMODE_ISP: u8 = 0x11;
+pub(crate) const CMD_LEAVE_PROGMODE_ISP: u8 = 0x11;
 const CMD_READ_EEPROM_ISP: u8 = 0x16;
 
-const STATUS_CMD_OK: u8 = 0x00;
+pub(crate) const STATUS_CMD_OK: u8 = 0x00;
 /// Longueur du bloc d'identité contigu en début d'EEPROM (`0x00..=0x20`).
 pub const EEPROM_IDENTITY_LEN: usize = 33;
 /// Taille totale de l'EEPROM interne de l'ATmega2560 (4 Ko).
@@ -210,7 +210,7 @@ pub fn parse_eeprom_board_identity(bytes: &[u8]) -> Option<EepromBoardIdentity> 
     })
 }
 
-fn stk_exchange(
+pub(crate) fn stk_exchange(
     port: &mut Box<dyn SerialPort>,
     seq: &mut u8,
     body: &[u8],
@@ -412,7 +412,7 @@ pub fn catch_bootloader_on_boot(port_name: &str, timeout: Duration) -> Result<St
     catch_bootloader_and_read_identity(port_name, timeout).map(|c| c.signature)
 }
 
-fn open_raw_serial(port_name: &str) -> Result<Box<dyn SerialPort>> {
+pub(crate) fn open_raw_serial(port_name: &str) -> Result<Box<dyn SerialPort>> {
     ensure_port_not_in_use(port_name)?;
     serialport::new(port_name, ATMEGA_BAUD_RATE)
         .data_bits(DataBits::Eight)
@@ -471,7 +471,7 @@ fn send_stk_and_dump(port: &mut Box<dyn SerialPort>, seq: &mut u8, label: &str, 
     }
 }
 
-fn read_bytes_for(port: &mut Box<dyn SerialPort>, duration: Duration) -> Vec<u8> {
+pub(crate) fn read_bytes_for(port: &mut Box<dyn SerialPort>, duration: Duration) -> Vec<u8> {
     let deadline = Instant::now() + duration;
     let mut out = Vec::new();
     let mut chunk = [0u8; 256];
