@@ -823,7 +823,7 @@ pub fn run_flash_with_timing(
                     .replace("{size}", &size.to_string())
                     .replace("{sha}", sha256)
             );
-            if !std::io::stdin().is_terminal() {
+            if !timing.interactive_confirm || !std::io::stdin().is_terminal() {
                 drop(session);
                 bail!("{}", m.flash_level3_tty_required);
             }
@@ -936,7 +936,7 @@ pub fn run_rescue_with_timing(
                     .replace("{size}", &size.to_string())
                     .replace("{sha}", sha256)
             );
-            if !std::io::stdin().is_terminal() {
+            if !timing.interactive_confirm || !std::io::stdin().is_terminal() {
                 bail!("{}", m.flash_level3_tty_required);
             }
             let confirmation: String = Input::new()
@@ -1010,7 +1010,7 @@ pub fn run_rescue_with_timing(
                             .replace("{size}", &size.to_string())
                             .replace("{sha}", &sha256)
                     );
-                    if !std::io::stdin().is_terminal() {
+                    if !timing.interactive_confirm || !std::io::stdin().is_terminal() {
                         bootloader_debug::leave_bootloader_best_effort(&target_port);
                         bail!("{}", m.flash_level3_tty_required);
                     }
@@ -1201,7 +1201,7 @@ pub fn run_restore_eeprom_with_timing(
             );
         } else {
             eprintln!("{}", m.eeprom_mismatch_warn.replace("{details}", &details));
-            if !std::io::stdin().is_terminal() {
+            if !timing.interactive_confirm || !std::io::stdin().is_terminal() {
                 eeprom::leave_bootloader(&mut port, &mut seq);
                 bail!(
                     "{}",

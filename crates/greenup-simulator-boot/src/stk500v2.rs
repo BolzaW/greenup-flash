@@ -39,6 +39,8 @@ pub const STREAM_STATUS_MAINS_LOST: u8 = 0x04;
 pub const STREAM_STATUS_EOF: u8 = 0xFF;
 
 pub const STREAM_PACKET_SIZE: usize = 260;
+/// Usable capacity of the fixed stack `msg_buf` in `bootloader.hex` (`Y+1..=Y+285` before locals at `Y+286`).
+pub const STK_MSG_BUF_CAPACITY: usize = 285;
 
 /// Hardware serial port of the ATmega2560 bootloader (`UART0` = BLE / OTA, `UART1` = USB maintenance).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,7 +113,6 @@ enum BootPhase {
     /// STK500v2 state machine locked on the active port.
     Stk500v2 {
         port: BootPort,
-        first_uart0_byte: bool,
         awaiting_fast_exit_byte: bool,
         parse_state: ParseState,
         seq_num: u8,
@@ -143,8 +144,10 @@ impl BootTiming {
     pub fn realistic() -> Self {
         Self {
             boot_window: Duration::from_millis(5001),
-            uart0_beacon_idle: Duration::from_millis(50),
-            uart0_ota_rx_timeout: Duration::from_secs(5),
+            // 10 000 iterations * 20 cycles @ 16 MHz (`bootloader.hex` 0x3E40A..0x3E430)
+            uart0_beacon_idle: Duration::from_micros(12_500),
+            // 2 000 000 iterations * 23 cycles @ 16 MHz (`bootloader.hex` 0x3E89E..0x3E8CC)
+            uart0_ota_rx_timeout: Duration::from_millis(2875),
         }
     }
 
@@ -162,6 +165,7 @@ impl BootTiming {
 pub struct BootloaderEngine {
     phase: BootPhase,
     ota_state: OtaStreamState,
+    first_uart0_byte: bool,
     address: u32,
     erase_addr: usize,
     leds: BootLeds,
@@ -176,6 +180,7 @@ impl BootloaderEngine {
                 elapsed: Duration::ZERO,
             },
             ota_state: OtaStreamState::new(),
+            first_uart0_byte: true,
             address: 0,
             erase_addr: 0,
             leds: BootLeds {
@@ -397,13 +402,12 @@ impl BootloaderEngine {
             };
             self.phase = BootPhase::Stk500v2 {
                 port,
-                first_uart0_byte: true,
                 awaiting_fast_exit_byte: false,
                 parse_state: ParseState::Start,
                 seq_num: 0,
                 msg_len: 0,
                 checksum: 0,
-                msg_buf: Vec::with_capacity(260),
+                msg_buf: Vec::with_capacity(STK_MSG_BUF_CAPACITY),
                 idle_elapsed: Duration::ZERO,
             };
             out.leds = self.leds;
@@ -422,7 +426,6 @@ impl BootloaderEngine {
         let mut frame_to_exec: Option<(BootPort, u8, Vec<u8>, bool)> = None;
         if let BootPhase::Stk500v2 {
             port: active_port,
-            first_uart0_byte,
             awaiting_fast_exit_byte,
             parse_state,
             seq_num,
@@ -450,7 +453,7 @@ impl BootloaderEngine {
                             *checksum = MESSAGE_START;
                             *parse_state = ParseState::GetSeqNum;
                         } else if *active_port == BootPort::Uart0 {
-                            if b != 0x01 && *first_uart0_byte {
+                            if b != 0x01 && self.first_uart0_byte {
                                 // Fast anti-lockup exit on UART0: waits for 1 byte then leaves
                                 *awaiting_fast_exit_byte = true;
                             } else {
@@ -458,7 +461,7 @@ impl BootloaderEngine {
                                     port: BootPort::Uart0,
                                     bytes: vec![b],
                                 });
-                                *first_uart0_byte = false;
+                                self.first_uart0_byte = false;
                             }
                         }
                     }
@@ -478,14 +481,16 @@ impl BootloaderEngine {
                         *parse_state = ParseState::GetToken;
                     }
                     ParseState::GetToken => {
-                        if b == TOKEN {
+                        // Faithful to bootloader.hex (0x3E552..0x3E568): msg_len == 0 never enters
+                        // GetChecksum cleanly (it wraps rx_idx in GetData and crashes), and
+                        // msg_len > 285 overflows the stack msg_buf.
+                        if b == TOKEN
+                            && *msg_len > 0
+                            && usize::from(*msg_len) <= STK_MSG_BUF_CAPACITY
+                        {
                             *checksum ^= b;
                             msg_buf.clear();
-                            if *msg_len == 0 {
-                                *parse_state = ParseState::GetChecksum;
-                            } else {
-                                *parse_state = ParseState::GetData;
-                            }
+                            *parse_state = ParseState::GetData;
                         } else {
                             *parse_state = ParseState::Start;
                         }
@@ -532,7 +537,7 @@ impl BootloaderEngine {
         }
 
         let cmd = msg_buf[0];
-        let mut send_stk_reply = true;
+        let send_stk_reply = true;
         let mut leave_boot = false;
         let mut reply_body: Vec<u8>;
 
@@ -584,11 +589,10 @@ impl BootloaderEngine {
                         ],
                     });
                 }
-                // Faithful quirk on UART1: echoes msg_buf[..msg_len] as is (e.g. status=0x01 -> "unknown status 0x01")
-                if forced_leave {
-                    send_stk_reply = false;
-                }
-                reply_body = msg_buf;
+                // Faithful quirk on UART1: echoes msg_buf[..msg_len] as is (e.g. status=0x01 -> "unknown status 0x01").
+                // On UART0 fast exit (`forced_leave`), msg_len == 0 so bootloader.hex (0x3EF68 -> 0x3EEE4)
+                // also emits an empty STK500v2 frame (1B <seq> 00 00 0E <15^seq>) after the fixed 0x11 ACK.
+                reply_body = if forced_leave { Vec::new() } else { msg_buf };
                 leave_boot = true;
             }
             CMD_CHIP_ERASE_ISP => {
@@ -616,6 +620,19 @@ impl BootloaderEngine {
                                 0x05,
                             ],
                         });
+                        if !self.mains_present {
+                            // Faithful quirk of bootloader.hex (0x3E84E -> 0x3EEBE -> 0x3EEDA -> 0x3EEE4):
+                            // if PC7 == 0 at loop entry (ff_tracker == 1), it aborts OTA immediately
+                            // back to STK500v2 with seq=2 and [0x13, 0x00] instead of entering WaitingMainsRestore.
+                            out.tx.push(PortBytes {
+                                port: BootPort::Uart0,
+                                bytes: build_stk500v2_frame(
+                                    0x02,
+                                    &[CMD_PROGRAM_FLASH_ISP, STATUS_CMD_OK],
+                                ),
+                            });
+                            return;
+                        }
                         self.ota_state = OtaStreamState::new();
                         self.phase = BootPhase::Uart0OtaStream;
                         return;
@@ -628,21 +645,44 @@ impl BootloaderEngine {
                     ]) as usize;
 
                     if cmd == CMD_PROGRAM_FLASH_ISP {
+                        // Faithful to bootloader.hex (0x3ED7A): `num_bytes -= 2; breq done`
+                        // wraps 65536 bytes (crashes) if `num_bytes == 0` or odd.
+                        if num_bytes == 0 || !num_bytes.is_multiple_of(2) {
+                            return;
+                        }
                         if self.erase_addr < APP_FLASH_LIMIT {
                             mem.erase_page(self.erase_addr);
                             self.erase_addr += FLASH_PAGE_BYTES;
                         }
-                        let payload_end = (10 + num_bytes).min(msg_buf.len());
-                        let mut data = msg_buf[10..payload_end].to_vec();
+                        let payload = if msg_buf.len() > 10 {
+                            let payload_end = (10 + num_bytes).min(msg_buf.len());
+                            &msg_buf[10..payload_end]
+                        } else {
+                            &[]
+                        };
+                        let mut data = payload.to_vec();
                         if faults.corrupt_flash_write && !data.is_empty() && self.address == 0 {
                             data[0] ^= 0x55;
                         }
-                        mem.write_flash_nor(self.address as usize, &data);
+                        // Emulate ATmega2560 256-byte SPM temporary page buffer wrapping
+                        // within the page aligned to `start_addr`.
+                        let page_base = (self.address as usize) & !(FLASH_PAGE_BYTES - 1);
+                        let mut spm_buf = [0xFFu8; FLASH_PAGE_BYTES];
+                        for (i, &b) in data.iter().enumerate() {
+                            let off = ((self.address as usize) + i) & (FLASH_PAGE_BYTES - 1);
+                            spm_buf[off] = b;
+                        }
+                        mem.write_flash_nor(page_base, &spm_buf);
                         self.address = self.address.wrapping_add(num_bytes as u32) & 0x0003_FFFF;
                     } else {
                         let base_ee_addr = (self.address >> 1) as usize;
-                        let payload_end = (10 + num_bytes).min(msg_buf.len());
-                        for (offset, &b) in msg_buf[10..payload_end].iter().enumerate() {
+                        let payload = if msg_buf.len() > 10 {
+                            let payload_end = (10 + num_bytes).min(msg_buf.len());
+                            &msg_buf[10..payload_end]
+                        } else {
+                            &[]
+                        };
+                        for (offset, &b) in payload.iter().enumerate() {
                             let idx = (base_ee_addr + offset) % mem.eeprom.len();
                             mem.eeprom[idx] = b;
                         }
@@ -658,6 +698,15 @@ impl BootloaderEngine {
                     msg_buf.get(1).copied().unwrap_or(0),
                     msg_buf.get(2).copied().unwrap_or(0),
                 ]) as usize;
+                // On real hardware `reply_len = num_bytes + 3` overflows the 285-byte stack `msg_buf`,
+                // and `bootloader.hex` (0x3EE46, 0x3EE84) wraps 65536 bytes when `num_bytes == 0`
+                // (or odd on Flash reads).
+                if num_bytes == 0
+                    || (cmd == CMD_READ_FLASH_ISP && !num_bytes.is_multiple_of(2))
+                    || num_bytes + 3 > STK_MSG_BUF_CAPACITY
+                {
+                    return;
+                }
                 reply_body = Vec::with_capacity(num_bytes + 3);
                 reply_body.push(cmd);
                 reply_body.push(STATUS_CMD_OK);
@@ -690,8 +739,9 @@ impl BootloaderEngine {
                 reply_body = vec![CMD_READ_FUSE_ISP, STATUS_CMD_OK, val, STATUS_CMD_OK];
             }
             CMD_PROGRAM_LOCK_ISP => {
+                // AVR lock bits follow NOR semantics: SPM can only clear bits from 1 to 0.
                 let val = msg_buf.get(4).copied().unwrap_or(0xFF) | 0xC3;
-                mem.lock_bits = val;
+                mem.lock_bits &= val;
                 reply_body = vec![CMD_PROGRAM_LOCK_ISP, STATUS_CMD_OK, STATUS_CMD_OK];
             }
             CMD_READ_LOCK_ISP => {
@@ -775,11 +825,11 @@ impl BootloaderEngine {
         self.ota_state.pkt_buf.push(b);
 
         if b == 0xFF {
-            if self.ota_state.ff_tracker != 0 {
-                self.ota_state.ff_tracker = self.ota_state.ff_tracker.wrapping_add(1);
-                if self.ota_state.ff_tracker > 255 {
-                    self.ota_state.ff_tracker = 0xFFFF_FFFF;
-                }
+            // Faithful quirk of bootloader.c (0x3E90E..0x3E930): increments unconditionally
+            // even when ff_tracker == 0, so 257+ consecutive 0xFF bytes wrap 0 back to 1.
+            self.ota_state.ff_tracker = self.ota_state.ff_tracker.wrapping_add(1);
+            if self.ota_state.ff_tracker > 255 {
+                self.ota_state.ff_tracker = 0xFFFF_FFFF;
             }
         } else if self.ota_state.ff_tracker != 0 {
             self.ota_state.ff_tracker = 1;
@@ -811,13 +861,14 @@ impl BootloaderEngine {
             };
             self.phase = BootPhase::Stk500v2 {
                 port: BootPort::Uart0,
-                first_uart0_byte: false,
                 awaiting_fast_exit_byte: false,
                 parse_state: ParseState::Start,
-                seq_num: 0,
+                // Faithful to bootloader.hex (0x3ECD8): seq_num is reset to 2 after OTA EOF,
+                // while first_uart0_byte stays unchanged (only cleared by a non-0x1B echo).
+                seq_num: 2,
                 msg_len: 0,
                 checksum: 0,
-                msg_buf: Vec::with_capacity(260),
+                msg_buf: Vec::with_capacity(STK_MSG_BUF_CAPACITY),
                 idle_elapsed: Duration::ZERO,
             };
             out.leds = self.leds;
@@ -846,14 +897,13 @@ impl BootloaderEngine {
             return out;
         }
 
-        // 4. Write the 256-byte page to Flash (< 0x3C000)
-        if self.ota_state.stream_addr + FLASH_PAGE_BYTES <= APP_FLASH_LIMIT {
-            let mut page_data = pkt[2..258].to_vec();
-            if faults.corrupt_flash_write && self.ota_state.stream_addr == 0 {
-                page_data[0] ^= 0x55;
-            }
-            mem.write_flash_nor(self.ota_state.stream_addr, &page_data);
+        // 4. Write the 256-byte page to Flash (no < 0x3C000 check in bootloader.c;
+        //    only hardware bootloader protection >= 0x3E000 in write_flash_nor applies)
+        let mut page_data = pkt[2..258].to_vec();
+        if faults.corrupt_flash_write && self.ota_state.stream_addr == 0 {
+            page_data[0] ^= 0x55;
         }
+        mem.write_flash_nor(self.ota_state.stream_addr, &page_data);
         self.ota_state.stream_addr += FLASH_PAGE_BYTES;
 
         let ack = build_stream_ack(self.ota_state.expected_page, STREAM_STATUS_OK);
@@ -1101,5 +1151,246 @@ mod tests {
         assert!(o2.exited_to_app);
         assert!(o2.leds.red);
         assert!(!o2.leds.white);
+        // Emits fixed LEAVE ACK followed by empty STK500v2 frame (msg_len = 0 -> 1B 00 00 00 0E 15)
+        assert_eq!(
+            tx_for(&o2, BootPort::Uart0),
+            vec![
+                0x1B, 0x00, 0x00, 0x01, 0x0E, 0x11, 0x00, 0x05, // fixed 0x11 ACK
+                0x1B, 0x00, 0x00, 0x00, 0x0E, 0x15, // empty STK500v2 reply (0x3EF68 -> 0x3EEE4)
+            ]
+        );
+    }
+
+    #[test]
+    fn uart0_preserves_first_uart0_byte_and_sets_seq_2_after_ota_eof() {
+        let mut mem = SimMemory::new();
+        let faults = FaultConfig::default();
+        let mut boot = BootloaderEngine::new(true, BootTiming::fast_for_tests());
+
+        let _ = boot.feed_bytes(
+            BootPort::Uart0,
+            &build_stk500v2_frame(1, &[CMD_PROGRAM_FLASH_ISP, 0, 0, 0]),
+            &mut mem,
+            &faults,
+        );
+        let eof = build_uart0_ota_eof_packet(0);
+        let o = boot.feed_bytes(BootPort::Uart0, &eof, &mut mem, &faults);
+        assert_eq!(tx_for(&o, BootPort::Uart0), vec![0x00, 0x00, 0xFF, 0xFF]);
+        assert!(boot.first_uart0_byte);
+
+        // Non-STK, non-0x01 traffic after OTA EOF still triggers fast exit with seq_num == 2
+        let o1 = boot.feed_bytes(BootPort::Uart0, b"X", &mut mem, &faults);
+        assert!(!o1.exited_to_app);
+        let o2 = boot.feed_bytes(BootPort::Uart0, b"Y", &mut mem, &faults);
+        assert!(o2.exited_to_app);
+        assert_eq!(
+            tx_for(&o2, BootPort::Uart0),
+            vec![
+                0x1B, 0x02, 0x00, 0x01, 0x0E, 0x11, 0x00, 0x05 ^ 0x02,
+                0x1B, 0x02, 0x00, 0x00, 0x0E, 0x15 ^ 0x02,
+            ]
+        );
+    }
+
+    #[test]
+    fn uart1_short_program_frames_do_not_panic() {
+        let mut mem = SimMemory::new();
+        let faults = FaultConfig::default();
+        let mut boot = BootloaderEngine::new(true, BootTiming::fast_for_tests());
+
+        // Lock onto UART1
+        let _ = boot.feed_bytes(BootPort::Uart1, &[0x00], &mut mem, &faults);
+
+        // Short CMD_PROGRAM_FLASH_ISP (< 10 bytes) with even num_bytes=2 must not panic
+        let short_flash = build_stk500v2_frame(1, &[CMD_PROGRAM_FLASH_ISP, 0x00, 0x02, 0x00]);
+        let o = boot.feed_bytes(BootPort::Uart1, &short_flash, &mut mem, &faults);
+        let (_, body, ok, _) = parse_stk500v2_frame(&tx_for(&o, BootPort::Uart1)).unwrap();
+        assert!(ok);
+        assert_eq!(body, vec![CMD_PROGRAM_FLASH_ISP, STATUS_CMD_OK]);
+
+        // Short CMD_PROGRAM_EEPROM_ISP (< 10 bytes) with num_bytes=0 returns OK without panic
+        let short_ee = build_stk500v2_frame(2, &[CMD_PROGRAM_EEPROM_ISP, 0x00, 0x00]);
+        let o = boot.feed_bytes(BootPort::Uart1, &short_ee, &mut mem, &faults);
+        let (_, body, ok, _) = parse_stk500v2_frame(&tx_for(&o, BootPort::Uart1)).unwrap();
+        assert!(ok);
+        assert_eq!(body, vec![CMD_PROGRAM_EEPROM_ISP, STATUS_CMD_OK]);
+    }
+
+    #[test]
+    fn low_level_avr_and_stk500v2_quirks() {
+        let mut mem = SimMemory::new();
+        let faults = FaultConfig::default();
+        let mut boot = BootloaderEngine::new(true, BootTiming::fast_for_tests());
+        let _ = boot.feed_bytes(BootPort::Uart1, &[0x00], &mut mem, &faults);
+
+        // 1. msg_len == 0 frame is rejected (matches 0x3E552..0x3E568)
+        let zero_len = build_stk500v2_frame(1, &[]);
+        let o = boot.feed_bytes(BootPort::Uart1, &zero_len, &mut mem, &faults);
+        assert!(tx_for(&o, BootPort::Uart1).is_empty());
+
+        // 2. num_bytes == 0 or odd on Flash write/read & EEPROM read are rejected (no wrap hang)
+        for frame_body in [
+            vec![CMD_PROGRAM_FLASH_ISP, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0],
+            vec![CMD_PROGRAM_FLASH_ISP, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, 0xAA],
+            vec![CMD_READ_FLASH_ISP, 0x00, 0x00, 0x20],
+            vec![CMD_READ_FLASH_ISP, 0x00, 0x01, 0x20],
+            vec![CMD_READ_EEPROM_ISP, 0x00, 0x00, 0x20],
+        ] {
+            let o = boot.feed_bytes(
+                BootPort::Uart1,
+                &build_stk500v2_frame(2, &frame_body),
+                &mut mem,
+                &faults,
+            );
+            assert!(tx_for(&o, BootPort::Uart1).is_empty());
+        }
+
+        // 3. CMD_PROGRAM_LOCK_ISP has NOR semantics (cannot set 0 bits back to 1)
+        assert_eq!(mem.lock_bits, 0xCF);
+        let prog_lock_clear = build_stk500v2_frame(3, &[CMD_PROGRAM_LOCK_ISP, 0, 0, 0, 0x03]);
+        let _ = boot.feed_bytes(BootPort::Uart1, &prog_lock_clear, &mut mem, &faults);
+        assert_eq!(mem.lock_bits, 0xC3);
+        let prog_lock_try_set = build_stk500v2_frame(4, &[CMD_PROGRAM_LOCK_ISP, 0, 0, 0, 0xFF]);
+        let _ = boot.feed_bytes(BootPort::Uart1, &prog_lock_try_set, &mut mem, &faults);
+        assert_eq!(mem.lock_bits, 0xC3);
+
+        // 4. Default bootloader stub encodes JMP 0x3E12C (0x0D 0x94 0x96 0xF0)
+        assert_eq!(
+            mem.read_flash(crate::memory::BOOTLOADER_OFFSET, 4),
+            vec![0x0D, 0x94, 0x96, 0xF0]
+        );
+    }
+
+    #[test]
+    fn uart0_ota_eof_ff_tracker_wraps_back_to_nonzero_on_257th_ff() {
+        let mut mem = SimMemory::new();
+        let faults = FaultConfig::default();
+
+        // Case A: page 255 (0x00, 0xFF) -> 257 consecutive 0xFF bytes (pkt[1..258]) + xor 0xFF
+        let mut boot = BootloaderEngine::new(true, BootTiming::fast_for_tests());
+        let _ = boot.feed_bytes(
+            BootPort::Uart0,
+            &build_stk500v2_frame(1, &[CMD_PROGRAM_FLASH_ISP, 0, 0, 0]),
+            &mut mem,
+            &faults,
+        );
+        boot.ota_state.expected_page = 255;
+        let eof_255 = build_uart0_ota_eof_packet(255);
+        let o = boot.feed_bytes(BootPort::Uart0, &eof_255, &mut mem, &faults);
+        assert_eq!(tx_for(&o, BootPort::Uart0), vec![0x00, 0xFF, 0x00, 0xFF]);
+        assert!(boot.is_ota_streaming());
+
+        // Case B: page 510 (0x01, 0xFE) -> 256 0xFF bytes + xor = 0xFF (257th consecutive 0xFF)
+        let mut boot2 = BootloaderEngine::new(true, BootTiming::fast_for_tests());
+        let _ = boot2.feed_bytes(
+            BootPort::Uart0,
+            &build_stk500v2_frame(1, &[CMD_PROGRAM_FLASH_ISP, 0, 0, 0]),
+            &mut mem,
+            &faults,
+        );
+        boot2.ota_state.expected_page = 510;
+        let eof_510 = build_uart0_ota_eof_packet(510);
+        let o = boot2.feed_bytes(BootPort::Uart0, &eof_510, &mut mem, &faults);
+        assert_eq!(tx_for(&o, BootPort::Uart0), vec![0x01, 0xFE, 0x00, 0xFE]);
+        assert!(boot2.is_ota_streaming());
+    }
+
+    #[test]
+    fn stk500v2_rejects_frames_and_reads_exceeding_msg_buf_capacity() {
+        let mut mem = SimMemory::new();
+        let faults = FaultConfig::default();
+        let mut boot = BootloaderEngine::new(true, BootTiming::fast_for_tests());
+
+        // Lock onto UART1
+        let _ = boot.feed_bytes(BootPort::Uart1, &[0x00], &mut mem, &faults);
+
+        // Oversized incoming frame (286 bytes > STK_MSG_BUF_CAPACITY=285) must be dropped
+        let oversized_body = vec![CMD_PROGRAM_FLASH_ISP; STK_MSG_BUF_CAPACITY + 1];
+        let o = boot.feed_bytes(
+            BootPort::Uart1,
+            &build_stk500v2_frame(1, &oversized_body),
+            &mut mem,
+            &faults,
+        );
+        assert!(tx_for(&o, BootPort::Uart1).is_empty());
+
+        // Oversized read request (283 + 3 = 286 > 285) must be rejected (no reply)
+        let read_too_big = build_stk500v2_frame(2, &[CMD_READ_EEPROM_ISP, 0x01, 0x1B, 0x20]);
+        let o = boot.feed_bytes(BootPort::Uart1, &read_too_big, &mut mem, &faults);
+        assert!(tx_for(&o, BootPort::Uart1).is_empty());
+
+        // Maximum safe read (282 + 3 = 285 == STK_MSG_BUF_CAPACITY) must succeed
+        let read_max = build_stk500v2_frame(3, &[CMD_READ_EEPROM_ISP, 0x01, 0x1A, 0x20]);
+        let o = boot.feed_bytes(BootPort::Uart1, &read_max, &mut mem, &faults);
+        let (_, body, ok, _) = parse_stk500v2_frame(&tx_for(&o, BootPort::Uart1)).unwrap();
+        assert!(ok);
+        assert_eq!(body.len(), STK_MSG_BUF_CAPACITY);
+    }
+
+    #[test]
+    fn uart0_ota_mains_absent_before_loop_aborts_back_to_stk500v2() {
+        let mut mem = SimMemory::new();
+        mem.load_app_bytes(&[0x0C, 0x94, 0x00, 0x01]).unwrap();
+        let faults = FaultConfig::default();
+        let mut boot = BootloaderEngine::new(false, BootTiming::fast_for_tests());
+
+        let o = boot.feed_bytes(
+            BootPort::Uart0,
+            &build_stk500v2_frame(1, &[CMD_PROGRAM_FLASH_ISP, 0, 0, 0]),
+            &mut mem,
+            &faults,
+        );
+        let tx = tx_for(&o, BootPort::Uart0);
+        assert_eq!(
+            tx,
+            vec![
+                0x1B, 0x01, 0x00, 0x02, 0x0E, 0x13, 0x00, 0x05, // initial OTA ACK
+                0x1B, 0x02, 0x00, 0x02, 0x0E, 0x13, 0x00, 0x06, // immediate abort (0x3EEDA)
+            ]
+        );
+        assert!(!boot.is_ota_streaming());
+        assert!(!boot.is_waiting_mains_restore());
+        assert!(!mem.has_valid_reset_vector());
+    }
+
+    #[test]
+    fn uart0_ota_writes_into_0x3c000_gap_while_protecting_bootloader() {
+        let mut mem = SimMemory::new();
+        let boot_sha_before = mem.bootloader_sha256_hex();
+        let faults = FaultConfig::default();
+        let mut boot = BootloaderEngine::new(true, BootTiming::fast_for_tests());
+
+        let _ = boot.feed_bytes(
+            BootPort::Uart0,
+            &build_stk500v2_frame(1, &[CMD_PROGRAM_FLASH_ISP, 0, 0, 0]),
+            &mut mem,
+            &faults,
+        );
+
+        // Simulate streaming at page 960 (0x3C000): bootloader.c has no < 0x3C000 write guard
+        boot.ota_state.expected_page = 960;
+        boot.ota_state.stream_addr = APP_FLASH_LIMIT;
+        let pkt_960 = build_uart0_ota_packet(960, &[0x42u8; 256]);
+        let o = boot.feed_bytes(BootPort::Uart0, &pkt_960, &mut mem, &faults);
+        assert_eq!(
+            tx_for(&o, BootPort::Uart0),
+            vec![0x03, 0xC0, 0x00, 0xC0]
+        );
+        assert_eq!(mem.read_flash(APP_FLASH_LIMIT, 4), vec![0x42; 4]);
+
+        // Bootloader region >= 0x3E000 must remain protected
+        boot.ota_state.expected_page = 992;
+        boot.ota_state.stream_addr = crate::memory::BOOTLOADER_OFFSET;
+        let pkt_992 = build_uart0_ota_packet(992, &[0x00u8; 256]);
+        let _ = boot.feed_bytes(BootPort::Uart0, &pkt_992, &mut mem, &faults);
+        assert_eq!(mem.bootloader_sha256_hex(), boot_sha_before);
+    }
+
+    #[test]
+    fn realistic_boot_timing_matches_bootloader_cycle_counts() {
+        let t = BootTiming::realistic();
+        assert_eq!(t.boot_window, Duration::from_millis(5001));
+        assert_eq!(t.uart0_beacon_idle, Duration::from_micros(12_500));
+        assert_eq!(t.uart0_ota_rx_timeout, Duration::from_millis(2875));
     }
 }

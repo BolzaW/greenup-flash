@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::faults::FaultConfig;
 use crate::memory::{SimMemory, sha256_hex};
 use crate::stk500v2::BootPort;
@@ -12,6 +14,7 @@ pub struct BoardIdentity {
     pub initial_state: char,
     pub error_code: String,
     pub dip_switches: [bool; 4],
+    pub side: char,
 }
 
 impl Default for BoardIdentity {
@@ -24,6 +27,7 @@ impl Default for BoardIdentity {
             initial_state: 'A',
             error_code: "0000".to_string(),
             dip_switches: [false, true, false, false],
+            side: '1',
         }
     }
 }
@@ -283,6 +287,11 @@ pub struct AppStepOutcome {
     pub trigger_direct_bootloader_jmp: bool,
 }
 
+/// Inactivity timeout terminating a `Serial1` command line without `\r` (`serial1_commands.cpp:351`).
+pub const UART1_LINE_TIMEOUT: Duration = Duration::from_millis(20);
+/// Inter-byte timeout discarding an incomplete BLE frame on `UART0` (`main_processing.cpp:310`).
+pub const UART0_BLE_FRAME_TIMEOUT: Duration = Duration::from_millis(101);
+
 /// Application firmware state machine on `UART1` (ASCII supervisor) and `UART0` (binary BLE module).
 #[derive(Debug, Clone)]
 pub struct AppUartState {
@@ -294,7 +303,9 @@ pub struct AppUartState {
     pub initialized_pending: bool,
     pub esc_lockout_armed: bool,
     uart1_line_buf: Vec<u8>,
+    uart1_idle: Duration,
     uart0_frame_buf: Vec<u8>,
+    uart0_idle: Duration,
 }
 
 impl AppUartState {
@@ -310,8 +321,36 @@ impl AppUartState {
             initialized_pending: true,
             esc_lockout_armed: false,
             uart1_line_buf: Vec::with_capacity(128),
+            uart1_idle: Duration::ZERO,
             uart0_frame_buf: Vec::with_capacity(64),
+            uart0_idle: Duration::ZERO,
         }
+    }
+
+    /// Advances application-layer inter-byte timeouts (`UART1` 20 ms line, `UART0` 101 ms BLE frame).
+    pub fn tick(&mut self, dt: Duration, faults: &FaultConfig) -> AppStepOutcome {
+        let mut out = AppStepOutcome::default();
+        if !self.uart1_line_buf.is_empty() {
+            self.uart1_idle += dt;
+            if self.uart1_idle >= UART1_LINE_TIMEOUT {
+                let line = String::from_utf8_lossy(&self.uart1_line_buf).to_string();
+                self.uart1_line_buf.clear();
+                self.uart1_idle = Duration::ZERO;
+                let replies = self.handle_uart1_command(line.trim(), faults);
+                for r in replies {
+                    out.uart1_tx.extend_from_slice(r.as_bytes());
+                    out.uart1_tx.extend_from_slice(b"\r\n");
+                }
+            }
+        }
+        if !self.uart0_frame_buf.is_empty() {
+            self.uart0_idle += dt;
+            if self.uart0_idle >= UART0_BLE_FRAME_TIMEOUT {
+                self.uart0_frame_buf.clear();
+                self.uart0_idle = Duration::ZERO;
+            }
+        }
+        out
     }
 
     pub fn feed_bytes(
@@ -337,7 +376,8 @@ impl AppUartState {
                 return out;
             }
 
-            if b == b'\r' || b == b'\n' {
+            if b == b'\r' {
+                self.uart1_idle = Duration::ZERO;
                 if !self.uart1_line_buf.is_empty() {
                     let line = String::from_utf8_lossy(&self.uart1_line_buf).to_string();
                     self.uart1_line_buf.clear();
@@ -349,6 +389,7 @@ impl AppUartState {
                 }
             } else if self.uart1_line_buf.len() < 250 {
                 self.uart1_line_buf.push(b);
+                self.uart1_idle = Duration::ZERO;
             }
         }
 
@@ -385,6 +426,17 @@ impl AppUartState {
 
         if cmd == "ping" {
             return vec!["pong".to_string()];
+        }
+
+        // Faithful to `supervisor_commands.cpp:564-575`: repeated RaspberryPiModeOK
+        // replies with `Side:<uint8>` (`49` for `'1'`) followed by `DIP1..4` (without `Initialized:`).
+        if cmd.starts_with("RaspberryPiModeOK") {
+            let mut out = Vec::with_capacity(5);
+            out.push(format!("Side:{}", self.identity.side as u8));
+            for (idx, &dip) in self.identity.dip_switches.iter().enumerate() {
+                out.push(format!("DIP{}:{}", idx + 1, if dip { 1 } else { 0 }));
+            }
+            return out;
         }
 
         if let Some(arg) = cmd.strip_prefix("UpdateAuth:") {
@@ -438,7 +490,8 @@ impl AppUartState {
                     Some(info) => vec![format!("About:{info}")],
                     None => vec!["Default:About?".to_string()],
                 },
-                _ => vec![format!("Default:{q}")],
+                // Faithful to `supervisor_commands.cpp:544-546`: preserves trailing '?'.
+                _ => vec![format!("Default:{cmd}")],
             };
         }
 
@@ -454,12 +507,14 @@ impl AppUartState {
             if self.uart0_frame_buf.is_empty() && b != 0x01 {
                 continue;
             }
+            self.uart0_idle = Duration::ZERO;
             self.uart0_frame_buf.push(b);
 
             // BLE frame: [0x01, fc, reg, ..., 0xFF, crc_hi, crc_lo] (length >= 6)
             let len = self.uart0_frame_buf.len();
             if len >= 6 && self.uart0_frame_buf[len - 3] == 0xFF {
                 let frame = std::mem::take(&mut self.uart0_frame_buf);
+                self.uart0_idle = Duration::ZERO;
                 let payload_len = frame.len() - 2; // includes 0xFF
                 let expected_crc = crc16_modbus(&frame[..payload_len]);
                 let actual_crc =
@@ -495,9 +550,9 @@ impl AppUartState {
                 out.push((sn & 0xFF) as u8);
             }
             2 => {
-                // Reference as a 16-bit big-endian integer
-                let rf: u16 = self.identity.reference.trim().parse().unwrap_or(0);
-                out.push((rf >> 8) as u8);
+                // Reference parsed as 32-bit `long`, truncated to low 16 bits BE (`main_processing.cpp:340-356`)
+                let rf: u32 = self.identity.reference.trim().parse().unwrap_or(0);
+                out.push(((rf >> 8) & 0xFF) as u8);
                 out.push((rf & 0xFF) as u8);
             }
             3 => {
@@ -609,5 +664,71 @@ mod tests {
         assert!(o.trigger_direct_bootloader_jmp);
         assert_eq!(o.uart0_tx.len(), 7);
         assert_eq!(&o.uart0_tx[..5], &[0x01, 0x04, 35, 1, 0xFF]);
+    }
+
+    #[test]
+    fn uart1_supervisor_protocol_matches_firmware_quirks() {
+        let id = BoardIdentity::default();
+        let fw = FirmwareProfile {
+            software_version: "V01.19.02".into(),
+            about: None,
+            is_custom: false,
+        };
+        let mut app = AppUartState::new(id, fw);
+        let faults = FaultConfig::default();
+
+        // First handshake: DIP1..4 + Initialized:1
+        let o = app.feed_bytes(BootPort::Uart1, b"RaspberryPiModeOK\r", &faults);
+        let resp = String::from_utf8_lossy(&o.uart1_tx);
+        assert!(resp.contains("DIP2:1"));
+        assert!(resp.contains("Initialized:1"));
+        assert!(!resp.contains("Side:"));
+
+        // Repeated RaspberryPiModeOK: Side:49 (uint8_t '1') + DIP1..4 (no Initialized:)
+        let o = app.feed_bytes(BootPort::Uart1, b"RaspberryPiModeOK\r", &faults);
+        let resp = String::from_utf8_lossy(&o.uart1_tx);
+        assert!(resp.contains("Side:49"));
+        assert!(resp.contains("DIP2:1"));
+        assert!(!resp.contains("Initialized:"));
+
+        // Unknown query preserves trailing '?'
+        let o = app.feed_bytes(BootPort::Uart1, b"UnknownFoo?\r", &faults);
+        assert_eq!(String::from_utf8_lossy(&o.uart1_tx), "Default:UnknownFoo?\r\n");
+
+        // '\n' alone does not flush immediately, but 20 ms inactivity timeout does
+        let o = app.feed_bytes(BootPort::Uart1, b"ping\n", &faults);
+        assert!(o.uart1_tx.is_empty());
+        let o = app.tick(Duration::from_millis(20), &faults);
+        assert_eq!(String::from_utf8_lossy(&o.uart1_tx), "pong\r\n");
+    }
+
+    #[test]
+    fn uart0_ble_interbyte_timeout_and_reg2_32bit_truncation() {
+        let id = BoardIdentity {
+            reference: "068001".into(), // > 65535 -> low 16 bits = 0x09A1
+            ..BoardIdentity::default()
+        };
+        let fw = FirmwareProfile {
+            software_version: "V01.19.02".into(),
+            about: None,
+            is_custom: false,
+        };
+        let mut app = AppUartState::new(id, fw);
+        let faults = FaultConfig::default();
+
+        // Incomplete BLE frame cleared after 101 ms inter-byte timeout
+        let req = build_uart0_ble_fc04_request(2);
+        let _ = app.feed_bytes(BootPort::Uart0, &req[..3], &faults);
+        let _ = app.tick(Duration::from_millis(101), &faults);
+        // Trailing bytes of the old frame do not trigger a response
+        let o = app.feed_bytes(BootPort::Uart0, &req[3..], &faults);
+        assert!(o.uart0_tx.is_empty());
+
+        // Clear any leftover CRC byte that happened to equal 0x01 before sending a fresh frame
+        let _ = app.tick(Duration::from_millis(101), &faults);
+
+        // Complete request for reg 2 returns low 16 bits of 68001 (0x09, 0xA1)
+        let o = app.feed_bytes(BootPort::Uart0, &req, &faults);
+        assert_eq!(&o.uart0_tx[..6], &[0x01, 0x04, 2, 0x09, 0xA1, 0xFF]);
     }
 }

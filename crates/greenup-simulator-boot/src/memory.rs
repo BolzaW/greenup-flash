@@ -54,7 +54,7 @@ impl SimMemory {
     /// so that extracting `0x3E000..0x3FFFF` reflects a present, protected bootloader area.
     pub fn install_default_bootloader_stub(&mut self) {
         let stub: [u8; 16] = [
-            0x0C, 0x94, 0x96, 0xF0, // JMP 0x3E12C (bootloader Reset vector)
+            0x0D, 0x94, 0x96, 0xF0, // JMP 0x3E12C (bootloader Reset vector, bit 16 set in 0x940D)
             b'A', b'V', b'R', b'I', b'S', b'P', b'_', b'2', 0x0F, 0x02, 0x0A, 0x00,
         ];
         self.flash[BOOTLOADER_OFFSET..BOOTLOADER_OFFSET + stub.len()].copy_from_slice(&stub);
@@ -88,6 +88,69 @@ impl SimMemory {
         write_digits(&mut self.eeprom[0x0E..0x15], software_version, 6);
         write_digits(&mut self.eeprom[0x15..0x1C], hardware_version, 6);
         write_digits(&mut self.eeprom[0x1C..0x21], week_year_production, 4);
+    }
+
+    /// Writes only the 6-digit `SoftwareVersion` field into EEPROM (`0x0E..0x15`),
+    /// matching `eeprom_put_blob7(EEAddrFWVersion, SoftwareVersion)` in `board_setup.cpp:353`.
+    pub fn write_eeprom_software_version(&mut self, software_version: &str) {
+        let digits: Vec<u8> = software_version
+            .bytes()
+            .filter(|b| b.is_ascii_digit())
+            .collect();
+        if digits.len() == 6 {
+            self.eeprom[0x0E..0x14].copy_from_slice(&digits);
+            self.eeprom[0x14] = 0x00;
+        }
+    }
+
+    /// Reads `(reference, serial_number, hardware_version, week_year_production)` from EEPROM
+    /// (`0x00..=0x20`) applying the same sanitization as `board_setup.cpp:352-385`.
+    pub fn read_eeprom_identity_sanitized(&self) -> (String, String, String, String) {
+        let sanitize_digits = |slice: &[u8]| -> Vec<u8> {
+            slice
+                .iter()
+                .map(|&b| if b.is_ascii_digit() { b } else { b'0' })
+                .collect()
+        };
+
+        let mut reference = sanitize_digits(&self.eeprom[0x00..0x06]);
+        let serial_number = sanitize_digits(&self.eeprom[0x07..0x0D]);
+        let hardware_version = sanitize_digits(&self.eeprom[0x15..0x1B]);
+        let week_year = sanitize_digits(&self.eeprom[0x1C..0x20]);
+
+        reference[0] = b'0';
+        reference[1] = b'5';
+        if hardware_version[0] == b'0'
+            && (hardware_version[1] == b'1' || hardware_version[1] == b'2')
+            && hardware_version[2] == b'0'
+            && hardware_version[3] == b'0'
+            && hardware_version[4] == b'0'
+            && hardware_version[5] <= b'3'
+        {
+            reference[2] = b'9';
+        }
+        reference[3] = b'0';
+
+        let hw_str = format!(
+            "V{}{}.{}{}.{}{}",
+            hardware_version[0] as char,
+            hardware_version[1] as char,
+            hardware_version[2] as char,
+            hardware_version[3] as char,
+            hardware_version[4] as char,
+            hardware_version[5] as char,
+        );
+        let wy_str = format!(
+            "{}{}W{}{}",
+            week_year[0] as char, week_year[1] as char, week_year[2] as char, week_year[3] as char,
+        );
+
+        (
+            String::from_utf8(reference).unwrap(),
+            String::from_utf8(serial_number).unwrap(),
+            hw_str,
+            wy_str,
+        )
     }
 
     /// Erases the entire internal EEPROM back to `0xFF` (simulates a wiped/blank EEPROM).
@@ -135,7 +198,8 @@ impl SimMemory {
         self.load_ihex_str(&content)
     }
 
-    /// Replaces the application area (`0x00000..0x3BFFF`) with the provided binary.
+    /// Replaces the non-bootloader Flash area (`0x00000..0x3DFFF`) with the provided binary,
+    /// clearing any stale bytes in `0x3C000..0x3DFFF` as well.
     pub fn load_app_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
         if bytes.len() > BOOTLOADER_OFFSET {
             return Err(format!(
@@ -144,9 +208,17 @@ impl SimMemory {
                 BOOTLOADER_OFFSET
             ));
         }
-        self.erase_application_flash();
+        self.flash[..BOOTLOADER_OFFSET].fill(0xFF);
         self.flash[..bytes.len()].copy_from_slice(bytes);
         Ok(())
+    }
+
+    /// Returns `true` if the 8 KB NOP-slide gap (`0x3C000..0x3DFFF`) is completely blank (`0xFF`),
+    /// allowing `asm("jmp 0x3C000")` to slide cleanly into the bootloader at `0x3E000`.
+    pub fn has_clean_jmp_slide(&self) -> bool {
+        self.flash[APP_FLASH_LIMIT..BOOTLOADER_OFFSET]
+            .iter()
+            .all(|&b| b == 0xFF)
     }
 
     /// Fully erases the permitted application area (`0x00000..0x3BFFF`).
