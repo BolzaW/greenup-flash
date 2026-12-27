@@ -54,7 +54,8 @@ impl SimMemory {
     /// so that extracting `0x3E000..0x3FFFF` reflects a present, protected bootloader area.
     pub fn install_default_bootloader_stub(&mut self) {
         let stub: [u8; 16] = [
-            0x0D, 0x94, 0x96, 0xF0, // JMP 0x3E12C (bootloader Reset vector, bit 16 set in 0x940D)
+            0x0D, 0x94, 0x96,
+            0xF0, // JMP 0x3E12C (bootloader Reset vector, bit 16 set in 0x940D)
             b'A', b'V', b'R', b'I', b'S', b'P', b'_', b'2', 0x0F, 0x02, 0x0A, 0x00,
         ];
         self.flash[BOOTLOADER_OFFSET..BOOTLOADER_OFFSET + stub.len()].copy_from_slice(&stub);

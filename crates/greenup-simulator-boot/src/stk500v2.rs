@@ -1156,7 +1156,8 @@ mod tests {
             tx_for(&o2, BootPort::Uart0),
             vec![
                 0x1B, 0x00, 0x00, 0x01, 0x0E, 0x11, 0x00, 0x05, // fixed 0x11 ACK
-                0x1B, 0x00, 0x00, 0x00, 0x0E, 0x15, // empty STK500v2 reply (0x3EF68 -> 0x3EEE4)
+                0x1B, 0x00, 0x00, 0x00, 0x0E,
+                0x15, // empty STK500v2 reply (0x3EF68 -> 0x3EEE4)
             ]
         );
     }
@@ -1186,8 +1187,20 @@ mod tests {
         assert_eq!(
             tx_for(&o2, BootPort::Uart0),
             vec![
-                0x1B, 0x02, 0x00, 0x01, 0x0E, 0x11, 0x00, 0x05 ^ 0x02,
-                0x1B, 0x02, 0x00, 0x00, 0x0E, 0x15 ^ 0x02,
+                0x1B,
+                0x02,
+                0x00,
+                0x01,
+                0x0E,
+                0x11,
+                0x00,
+                0x05 ^ 0x02,
+                0x1B,
+                0x02,
+                0x00,
+                0x00,
+                0x0E,
+                0x15 ^ 0x02,
             ]
         );
     }
@@ -1372,10 +1385,7 @@ mod tests {
         boot.ota_state.stream_addr = APP_FLASH_LIMIT;
         let pkt_960 = build_uart0_ota_packet(960, &[0x42u8; 256]);
         let o = boot.feed_bytes(BootPort::Uart0, &pkt_960, &mut mem, &faults);
-        assert_eq!(
-            tx_for(&o, BootPort::Uart0),
-            vec![0x03, 0xC0, 0x00, 0xC0]
-        );
+        assert_eq!(tx_for(&o, BootPort::Uart0), vec![0x03, 0xC0, 0x00, 0xC0]);
         assert_eq!(mem.read_flash(APP_FLASH_LIMIT, 4), vec![0x42; 4]);
 
         // Bootloader region >= 0x3E000 must remain protected

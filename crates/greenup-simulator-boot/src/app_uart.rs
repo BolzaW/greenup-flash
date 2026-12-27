@@ -693,7 +693,10 @@ mod tests {
 
         // Unknown query preserves trailing '?'
         let o = app.feed_bytes(BootPort::Uart1, b"UnknownFoo?\r", &faults);
-        assert_eq!(String::from_utf8_lossy(&o.uart1_tx), "Default:UnknownFoo?\r\n");
+        assert_eq!(
+            String::from_utf8_lossy(&o.uart1_tx),
+            "Default:UnknownFoo?\r\n"
+        );
 
         // '\n' alone does not flush immediately, but 20 ms inactivity timeout does
         let o = app.feed_bytes(BootPort::Uart1, b"ping\n", &faults);
