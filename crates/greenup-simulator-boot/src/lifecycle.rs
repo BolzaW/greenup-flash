@@ -152,6 +152,8 @@ impl SimBoard {
         self.memory.load_app_bytes(bytes)?;
         self.register_firmware(bytes, profile.clone());
         self.fallback_firmware = profile.clone();
+        self.memory
+            .write_eeprom_software_version(&profile.software_version);
         if let LifecycleState::Application(ref mut app) = self.lifecycle {
             app.firmware = profile;
         }
@@ -186,11 +188,17 @@ impl SimBoard {
                 white: true,
                 green: false,
             },
-            LifecycleState::Uart0JmpCountdown { .. } => BootLeds {
-                red: false,
-                white: false,
-                green: false,
-            },
+            LifecycleState::Uart0JmpCountdown { elapsed, target } => {
+                // Faithful to `main_processing.cpp:607-611`: 6 x 250 ms alternating off/on
+                let slice =
+                    (elapsed.as_nanos().saturating_mul(6) / target.as_nanos().max(1)).min(5);
+                let on = (slice & 1) == 1;
+                BootLeds {
+                    red: on,
+                    white: on,
+                    green: on,
+                }
+            }
             LifecycleState::Bootloader(boot) => boot.leds(),
         }
     }
@@ -204,6 +212,17 @@ impl SimBoard {
 
     pub fn set_identity(&mut self, f: impl FnOnce(&mut BoardIdentity)) {
         f(&mut self.identity);
+        let sw_ver = match &self.lifecycle {
+            LifecycleState::Application(app) => app.firmware.software_version.clone(),
+            _ => self.fallback_firmware.software_version.clone(),
+        };
+        self.memory.write_eeprom_identity(
+            &self.identity.reference,
+            &self.identity.serial_number,
+            &sw_ver,
+            &self.identity.hardware_version,
+            &self.identity.week_year_production,
+        );
         if let LifecycleState::Application(ref mut app) = self.lifecycle {
             app.identity = self.identity.clone();
         }
@@ -265,11 +284,7 @@ impl SimBoard {
                     out.phase_changed_to = Some(BoardPhaseKind::WatchdogCountdown);
                 } else if app_out.trigger_direct_bootloader_jmp {
                     if self.timing.uart0_jmp_delay.is_zero() {
-                        self.lifecycle = LifecycleState::Bootloader(BootloaderEngine::new(
-                            self.mains_present,
-                            self.timing.boot,
-                        ));
-                        out.phase_changed_to = Some(BoardPhaseKind::BootloaderActive);
+                        out.phase_changed_to = Some(self.execute_uart0_jmp_0x3c000());
                     } else {
                         self.lifecycle = LifecycleState::Uart0JmpCountdown {
                             elapsed: Duration::ZERO,
@@ -309,13 +324,18 @@ impl SimBoard {
         enum NextTransition {
             None,
             EnterBootloader,
+            Uart0Jmp,
             JumpToApp,
         }
 
         let mut transition = NextTransition::None;
 
         match &mut self.lifecycle {
-            LifecycleState::Application(_) => {}
+            LifecycleState::Application(app) => {
+                let app_out = app.tick(dt, &self.faults);
+                out.uart0_tx = app_out.uart0_tx;
+                out.uart1_tx = app_out.uart1_tx;
+            }
             LifecycleState::WatchdogCountdown { elapsed, target } => {
                 *elapsed += dt;
                 if *elapsed >= *target {
@@ -325,7 +345,7 @@ impl SimBoard {
             LifecycleState::Uart0JmpCountdown { elapsed, target } => {
                 *elapsed += dt;
                 if *elapsed >= *target {
-                    transition = NextTransition::EnterBootloader;
+                    transition = NextTransition::Uart0Jmp;
                 }
             }
             LifecycleState::Bootloader(boot) => {
@@ -351,6 +371,9 @@ impl SimBoard {
                 ));
                 out.phase_changed_to = Some(BoardPhaseKind::BootloaderActive);
             }
+            NextTransition::Uart0Jmp => {
+                out.phase_changed_to = Some(self.execute_uart0_jmp_0x3c000());
+            }
             NextTransition::JumpToApp => {
                 out.phase_changed_to = Some(self.jump_to_0x0000());
             }
@@ -358,6 +381,21 @@ impl SimBoard {
 
         out.leds = self.current_leds();
         out
+    }
+
+    /// Simulates `asm("jmp 0x3C000")` triggered by BLE FC 04 register 35:
+    /// enters the bootloader at `0x3E000` only if the `0x3C000..0x3DFFF` gap is blank (`0xFF`).
+    fn execute_uart0_jmp_0x3c000(&mut self) -> BoardPhaseKind {
+        if self.memory.has_clean_jmp_slide() {
+            self.lifecycle = LifecycleState::Bootloader(BootloaderEngine::new(
+                self.mains_present,
+                self.timing.boot,
+            ));
+            BoardPhaseKind::BootloaderActive
+        } else {
+            // Corrupted NOP-slide prevents clean entry into 0x3E000; model recovery back to app.
+            self.jump_to_0x0000()
+        }
     }
 
     /// Simulates the `ijmp 0x0000` instruction at the end of the bootloader:
@@ -375,6 +413,17 @@ impl SimBoard {
         let detected =
             identify_firmware_in_flash(&self.memory, &self.catalog, &self.fallback_firmware);
         self.fallback_firmware = detected.clone();
+        // Faithful to `board_setup.cpp:352-385`: firmware writes its own SoftwareVersion
+        // into EEPROM and reloads Reference/SerialNumber/HardwareVersion/WeekYearProduction.
+        self.memory
+            .write_eeprom_software_version(&detected.software_version);
+        let (reference, serial_number, hardware_version, week_year_production) =
+            self.memory.read_eeprom_identity_sanitized();
+        self.identity.reference = reference;
+        self.identity.serial_number = serial_number;
+        self.identity.hardware_version = hardware_version;
+        self.identity.week_year_production = week_year_production;
+
         self.lifecycle =
             LifecycleState::Application(AppUartState::new(self.identity.clone(), detected));
         BoardPhaseKind::ApplicationRunning
@@ -487,5 +536,90 @@ mod tests {
         board.memory.erase_application_flash();
         let o = board.tick(Duration::from_millis(300));
         assert_eq!(o.phase_changed_to, Some(BoardPhaseKind::BootloaderActive));
+    }
+
+    #[test]
+    fn jump_to_0x0000_syncs_identity_from_eeprom_and_updates_sw_version_in_eeprom() {
+        let mut board = SimBoard::new(SimBoardConfig::default());
+        let fw_new = SimMemory::build_synthetic_app_image(82_000, "V00.11.92", 0xCC);
+        board.memory.load_app_bytes(&fw_new).unwrap();
+        board.register_firmware(
+            &fw_new,
+            FirmwareProfile {
+                software_version: "V00.11.92".into(),
+                about: Some("Custom FW V00.11.92".into()),
+                is_custom: true,
+            },
+        );
+
+        // Modify EEPROM identity as if written by restore-eeprom --allow-mismatch
+        board
+            .memory
+            .write_eeprom_identity("058001", "654321", "010320", "020102", "3524");
+
+        board.force_enter_bootloader();
+        let o = board.tick(Duration::from_millis(300));
+        assert_eq!(o.phase_changed_to, Some(BoardPhaseKind::ApplicationRunning));
+
+        // SoftwareVersion in EEPROM was updated to the newly booted firmware (001192)
+        assert_eq!(&board.memory.eeprom[0x0E..0x15], b"001192\0");
+        // Identity in RAM/UART1 was reloaded from EEPROM
+        assert_eq!(board.identity.serial_number, "654321");
+        assert_eq!(board.identity.hardware_version, "V02.01.02");
+        assert_eq!(board.identity.week_year_production, "35W24");
+
+        let _ = board.feed_bytes(BootPort::Uart1, b"RaspberryPiModeOK\r");
+        let o = board.feed_bytes(BootPort::Uart1, b"SerialNumber?\rHardwareVersion?\r");
+        let resp = String::from_utf8_lossy(&o.uart1_tx);
+        assert!(resp.contains("SerialNumber:654321"));
+        assert!(resp.contains("HardwareVersion:V02.01.02"));
+    }
+
+    #[test]
+    fn uart0_jmp_countdown_blinks_leds_and_checks_0x3c000_nop_slide() {
+        use crate::app_uart::build_uart0_ble_fc04_request;
+        use crate::memory::APP_FLASH_LIMIT;
+
+        let mut board = SimBoard::new(SimBoardConfig {
+            timing: LifecycleTiming {
+                uart0_jmp_delay: Duration::from_millis(1200),
+                ..LifecycleTiming::fast_for_tests()
+            },
+            ..Default::default()
+        });
+        let fw = SimMemory::build_synthetic_app_image(82_000, "V01.19.02", 0xAA);
+        board.memory.load_app_bytes(&fw).unwrap();
+
+        // Trigger BLE FC 04 reg 35 -> Uart0JmpCountdown
+        let o = board.feed_bytes(BootPort::Uart0, &build_uart0_ble_fc04_request(35));
+        assert_eq!(o.phase_changed_to, Some(BoardPhaseKind::Uart0JmpCountdown));
+        assert!(!o.leds.red && !o.leds.white && !o.leds.green); // slice 0: off
+
+        let o = board.tick(Duration::from_millis(250)); // slice 1: on
+        assert!(o.leds.red && o.leds.white && o.leds.green);
+
+        let o = board.tick(Duration::from_millis(250)); // slice 2: off
+        assert!(!o.leds.red && !o.leds.white && !o.leds.green);
+
+        // Clean 0x3C000..0x3DFFF enters BootloaderActive
+        let o = board.tick(Duration::from_millis(750));
+        assert_eq!(o.phase_changed_to, Some(BoardPhaseKind::BootloaderActive));
+
+        // Corrupt 0x3C000 gap: load_app_bytes clears stale bytes when loading smaller image
+        board.memory.write_flash_nor(APP_FLASH_LIMIT, &[0x00, 0x00]);
+        assert!(!board.memory.has_clean_jmp_slide());
+
+        // Jump back to app, then try reg 35 with corrupted gap -> cannot enter bootloader cleanly
+        board.force_enter_bootloader();
+        let o = board.tick(Duration::from_millis(300));
+        assert_eq!(o.phase_changed_to, Some(BoardPhaseKind::ApplicationRunning));
+        let o = board.feed_bytes(BootPort::Uart0, &build_uart0_ble_fc04_request(35));
+        assert_eq!(o.phase_changed_to, Some(BoardPhaseKind::Uart0JmpCountdown));
+        let o = board.tick(Duration::from_millis(1250));
+        assert_eq!(o.phase_changed_to, Some(BoardPhaseKind::ApplicationRunning));
+
+        // load_app_bytes clears the stale bytes in 0x3C000..0x3DFFF
+        board.memory.load_app_bytes(&fw).unwrap();
+        assert!(board.memory.has_clean_jmp_slide());
     }
 }
