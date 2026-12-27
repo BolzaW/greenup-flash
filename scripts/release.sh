@@ -171,7 +171,8 @@ if [[ ! "$CONFIRM_PUSH" =~ ^[yY]$ ]]; then
     echo -e "${YELLOW}⏪ Cancellation requested: cleaning up local tag...${NC}"
     git tag -d "$TAG_NAME" >/dev/null
     if [[ "$RELEASE_COMMIT_CREATED" == true ]]; then
-        git reset --hard HEAD~1 >/dev/null
+        git reset --mixed HEAD~1 >/dev/null
+        git checkout HEAD -- Cargo.toml Cargo.lock >/dev/null
         echo -e "${YELLOW}   -> Release commit reverted (back to $CURRENT_VERSION).${NC}"
     fi
     echo -e "${RED}Aborted cleanly. No changes were pushed to GitHub.${NC}"
